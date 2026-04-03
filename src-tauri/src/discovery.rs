@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::time::{interval, Duration};
+use tokio::time::{interval, Duration, MissedTickBehavior};
 use tauri::{AppHandle, Emitter};
 
 use crate::store::SharedStore;
@@ -20,7 +20,7 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// Parse all session JSON files in the sessions dir, return (session_file, pid).
+/// Parse all session JSON files in the sessions dir, return parsed SessionFile entries.
 pub fn read_session_files(sessions_dir: &std::path::Path) -> Vec<SessionFile> {
     let Ok(entries) = std::fs::read_dir(sessions_dir) else {
         return vec![];
@@ -44,6 +44,7 @@ pub fn read_session_files(sessions_dir: &std::path::Path) -> Vec<SessionFile> {
 /// Background task: scan session files every 5 seconds, update store, emit event.
 pub async fn run_discovery(store: SharedStore, app: AppHandle) {
     let mut ticker = interval(Duration::from_secs(5));
+    ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let sessions_dir = claude_sessions_dir();
 
     loop {
@@ -53,16 +54,15 @@ pub async fn run_discovery(store: SharedStore, app: AppHandle) {
         let alive_pids: Vec<u32> = files.iter().map(|f| f.pid).collect();
         let now = now_ms();
 
-        {
+        let sessions = {
             let mut s = store.lock().await;
             for sf in &files {
                 s.upsert_from_file(&sf.session_id, sf.pid, &sf.cwd, sf.started_at);
             }
             s.prune_by_pids(&alive_pids);
             s.tick_elapsed(now);
-        }
-
-        let sessions = store.lock().await.snapshot();
+            s.snapshot()
+        };
         let _ = app.emit("sessions-updated", &sessions);
     }
 }
