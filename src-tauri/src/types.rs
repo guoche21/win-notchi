@@ -1,0 +1,111 @@
+use serde::{Deserialize, Serialize};
+
+/// Status of a Claude Code session.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum SessionStatus {
+    Running,
+    Idle,
+    WaitingApprove,
+    WaitingAsk,
+}
+
+/// Info about the pending action (serialized and sent to frontend).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PendingInfo {
+    pub kind: String,              // "approve" or "ask"
+    pub tool_name: Option<String>, // e.g., "Edit", "Bash"
+    pub description: Option<String>, // human-readable summary
+    pub question: Option<String>,  // for Ask
+    pub options: Vec<String>,      // for Ask
+}
+
+/// Full session state, serialized to frontend.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionState {
+    pub session_id: String,
+    pub pid: u32,
+    pub cwd: String,
+    pub name: String,          // last path component of cwd
+    pub status: SessionStatus,
+    pub current_tool: Option<String>,
+    pub elapsed_secs: u64,
+    pub started_at: u64,       // Unix ms
+    pub pending: Option<PendingInfo>,
+}
+
+/// Raw session file from ~/.claude/sessions/<pid>.json
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionFile {
+    pub pid: u32,
+    pub session_id: String,
+    pub cwd: String,
+    pub started_at: u64,
+    pub kind: String,
+}
+
+/// Hook payload from Claude Code HTTP POST.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookPayload {
+    pub session_id: String,
+    pub hook_event_name: String,
+    pub cwd: Option<String>,
+    pub tool_name: Option<String>,
+    pub tool_input: Option<serde_json::Value>,
+    pub tool_response: Option<serde_json::Value>,
+}
+
+/// What the user decided for a blocking hook.
+#[derive(Debug, Clone)]
+pub enum HookDecision {
+    Allow,
+    Deny,
+    Answer(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_status_serializes_as_string() {
+        let json = serde_json::to_string(&SessionStatus::Running).unwrap();
+        assert_eq!(json, r#""Running""#);
+        let json = serde_json::to_string(&SessionStatus::WaitingApprove).unwrap();
+        assert_eq!(json, r#""WaitingApprove""#);
+    }
+
+    #[test]
+    fn session_file_deserializes_camel_case() {
+        let raw = r#"{
+            "pid": 1234,
+            "sessionId": "abc-123",
+            "cwd": "C:\\Users\\test\\project",
+            "startedAt": 1706000000000,
+            "kind": "interactive"
+        }"#;
+        let sf: SessionFile = serde_json::from_str(raw).unwrap();
+        assert_eq!(sf.session_id, "abc-123");
+        assert_eq!(sf.pid, 1234);
+    }
+
+    #[test]
+    fn session_name_from_cwd() {
+        let cwd = r"C:\Users\admin\workspace\my-project";
+        let name = cwd.split(['/', '\\']).filter(|s| !s.is_empty()).last().unwrap_or("unknown");
+        assert_eq!(name, "my-project");
+    }
+
+    #[test]
+    fn hook_payload_optional_fields() {
+        let raw = r#"{
+            "sessionId": "s1",
+            "hookEventName": "SessionStart",
+            "cwd": "C:\\test"
+        }"#;
+        let p: HookPayload = serde_json::from_str(raw).unwrap();
+        assert_eq!(p.hook_event_name, "SessionStart");
+        assert!(p.tool_name.is_none());
+    }
+}
