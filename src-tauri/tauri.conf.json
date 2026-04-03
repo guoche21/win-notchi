@@ -1,35 +1,37 @@
 {
-  "$schema": "https://schema.tauri.app/config/2",
   "productName": "vibeisland",
   "version": "0.1.0",
-  "identifier": "com.vibeisland.app",
+  "identifier": "com.vibeisland.win",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
-    "frontendDist": "../dist"
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
   },
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "VibeIsland",
-        "width": 800,
-        "height": 600
+        "width": 200,
+        "height": 36,
+        "minWidth": 160,
+        "minHeight": 36,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "shadow": false,
+        "center": false,
+        "x": 0,
+        "y": 0,
+        "focus": false
       }
     ],
     "security": {
       "csp": null
     }
-  },
-  "bundle": {
-    "active": true,
-    "targets": "all",
-    "icon": [
-      "icons/32x32.png",
-      "icons/128x128.png",
-      "icons/128x128@2x.png",
-      "icons/icon.icns",
-      "icons/icon.ico"
-    ]
   }
 }
