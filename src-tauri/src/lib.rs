@@ -3,6 +3,7 @@ pub mod store;
 pub mod discovery;
 pub mod settings;
 pub mod http_server;
+pub mod window_manager;
 
 use store::new_shared_store;
 
