@@ -1,12 +1,200 @@
-:root {
-  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
-  line-height: 1.5;
-  font-weight: 400;
-  color-scheme: light dark;
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  color: #ccd6f6;
+  user-select: none;
 }
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+/* ── Pill ── */
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 14px;
+  background: rgba(10, 10, 28, 0.96);
+  border-radius: 14px;
+  border: 1px solid rgba(100, 200, 255, 0.2);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pill:hover { border-color: rgba(100, 200, 255, 0.35); }
+
+.pill-dots { display: flex; gap: 5px; align-items: center; }
+
+.status-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.status-dot[style*="fbbf24"],
+.status-dot[style*="a78bfa"] {
+  animation: dot-pulse 1.5s ease-in-out infinite;
+}
+@keyframes dot-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.pill-sep {
+  width: 1px; height: 14px;
+  background: rgba(100, 200, 255, 0.15);
+}
+
+.pill-count {
+  font-size: 10px;
+  font-family: monospace;
+}
+
+.pill-urgent {
+  background: #fbbf24;
+  color: #0a0a1c;
+  border-radius: 8px;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  min-width: 16px;
+  text-align: center;
+}
+
+/* ── Panel ── */
+.panel {
+  width: 100%;
+  background: rgba(10, 10, 28, 0.98);
+  border-radius: 14px;
+  border: 1px solid rgba(100, 200, 255, 0.15);
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+}
+
+/* ── Session Row ── */
+.session-row {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid rgba(100, 200, 255, 0.06);
+}
+.session-row:last-child { border-bottom: none; }
+
+.session-row-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+.session-row-header:hover { background: rgba(100, 200, 255, 0.03); }
+
+.session-info { flex: 1; min-width: 0; overflow: hidden; }
+.session-name {
+  font-size: 11px;
+  font-family: monospace;
+  color: #ccd6f6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.session-sub {
+  font-size: 9px;
+  color: #5a6688;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.session-sub.warn { color: #fbbf24; font-weight: 600; }
+.session-sub.ask { color: #a78bfa; font-weight: 600; }
+
+.jump-btn {
+  font-size: 10px;
+  color: #5a6688;
+  padding: 3px 8px;
+  border: 1px solid rgba(100, 200, 255, 0.1);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.jump-btn:hover { color: #64ffda; border-color: rgba(100, 200, 255, 0.3); }
+
+/* ── Approve Block ── */
+.approve-block {
+  margin: 0 14px 10px 31px;
+  border-left: 2px solid rgba(251, 191, 36, 0.3);
+  padding-left: 10px;
+}
+.approve-content {
+  background: rgba(251, 191, 36, 0.04);
+  border: 1px solid rgba(251, 191, 36, 0.12);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.approve-tool-label { font-size: 9px; color: #5a6688; margin-bottom: 3px; }
+.approve-file { font-size: 11px; font-family: monospace; color: #ccd6f6; }
+.approve-desc {
+  font-size: 10px; color: #8892b0;
+  margin-top: 3px; line-height: 1.5;
+  word-break: break-all;
+}
+.approve-actions { display: flex; gap: 6px; }
+.btn-deny {
+  padding: 4px 16px;
+  background: rgba(248, 113, 113, 0.1);
+  color: #f87171;
+  border: 1px solid rgba(248, 113, 113, 0.25);
+  border-radius: 5px; font-size: 10px; cursor: pointer;
+}
+.btn-deny:hover { background: rgba(248, 113, 113, 0.2); }
+.btn-allow {
+  padding: 4px 16px;
+  background: rgba(74, 222, 128, 0.1);
+  color: #4ade80;
+  border: 1px solid rgba(74, 222, 128, 0.25);
+  border-radius: 5px; font-size: 10px; cursor: pointer;
+}
+.btn-allow:hover { background: rgba(74, 222, 128, 0.2); }
+
+/* ── Ask Block ── */
+.ask-block {
+  margin: 0 14px 10px 31px;
+  border-left: 2px solid rgba(167, 139, 250, 0.3);
+  padding-left: 10px;
+}
+.ask-question {
+  font-size: 11px; color: #ccd6f6;
+  margin-bottom: 8px; line-height: 1.5;
+}
+.ask-options { display: flex; flex-direction: column; gap: 5px; }
+.ask-option {
+  padding: 6px 10px;
+  background: rgba(167, 139, 250, 0.06);
+  border: 1px solid rgba(167, 139, 250, 0.15);
+  border-radius: 5px;
+  font-size: 10px; color: #ccd6f6;
+  cursor: pointer; text-align: left;
+}
+.ask-option:hover { background: rgba(167, 139, 250, 0.14); color: #a78bfa; }
+
+/* ── Toast ── */
+.toast {
+  position: fixed; bottom: 8px; left: 50%;
+  transform: translateX(-50%);
+  background: rgba(20, 20, 40, 0.95);
+  border: 1px solid rgba(100, 200, 255, 0.2);
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-size: 11px; color: #ccd6f6;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: toast-in 0.2s ease;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(4px); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
