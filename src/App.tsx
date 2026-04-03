@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import type { SessionState } from './types';
 import { Pill } from './components/Pill';
 import { SessionPanel } from './components/SessionPanel';
 import { useSessions } from './hooks/useSessions';
@@ -21,8 +22,6 @@ function calcPanelHeight(sessions: SessionState[]): number {
   return Math.max(h, 52); // at least one row height
 }
 
-import type { SessionState } from './types';
-
 export default function App() {
   const { sessions, respondToHook, jumpToSession, resizeWindow } = useSessions();
   const [expanded, setExpanded] = useState(false);
@@ -37,16 +36,6 @@ export default function App() {
     return () => { unlistenPromise.then(fn => fn()); };
   }, []);
 
-  // Auto-expand when there are pending sessions
-  useEffect(() => {
-    const hasPending = sessions.some(
-      s => s.status === 'WaitingApprove' || s.status === 'WaitingAsk'
-    );
-    if (hasPending && !expanded) {
-      expand();
-    }
-  }, [sessions]);
-
   const expand = useCallback(() => {
     if (collapseTimer.current) {
       clearTimeout(collapseTimer.current);
@@ -56,6 +45,16 @@ export default function App() {
     const h = calcPanelHeight(sessions);
     resizeWindow(PANEL_W, h).catch(console.error);
   }, [sessions, resizeWindow]);
+
+  // Auto-expand when there are pending sessions
+  useEffect(() => {
+    const hasPending = sessions.some(
+      s => s.status === 'WaitingApprove' || s.status === 'WaitingAsk'
+    );
+    if (hasPending && !expanded) {
+      expand();
+    }
+  }, [sessions, expand]);
 
   const scheduleCollapse = useCallback(() => {
     // Don't collapse if there are pending actions
