@@ -1,6 +1,7 @@
 pub mod types;
 pub mod store;
 pub mod discovery;
+pub mod settings;
 
 use store::new_shared_store;
 
