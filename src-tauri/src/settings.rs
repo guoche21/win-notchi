@@ -18,10 +18,11 @@ fn hook_entry(url: &str) -> Value {
 pub fn merge_hooks(settings: &mut Value, port: u16) {
     let url = format!("http://localhost:{}/hooks", port);
 
-    if settings.get("hooks").is_none() {
+    // Ensure "hooks" is an object, overwriting non-object values (e.g. null, string)
+    if !settings.get("hooks").map_or(false, |h| h.is_object()) {
         settings["hooks"] = json!({});
     }
-    let hooks = settings["hooks"].as_object_mut().unwrap();
+    let hooks = settings["hooks"].as_object_mut().expect("hooks is always an object here");
 
     let events = [
         "SessionStart", "SessionEnd", "PreToolUse", "PostToolUse",
@@ -30,7 +31,11 @@ pub fn merge_hooks(settings: &mut Value, port: u16) {
 
     for event in &events {
         let entry = hooks.entry(*event).or_insert_with(|| json!([]));
-        let arr = entry.as_array_mut().unwrap();
+        // If existing entry is not an array (malformed), replace it with a fresh array
+        if !entry.is_array() {
+            *entry = json!([]);
+        }
+        let arr = entry.as_array_mut().expect("entry is always an array here");
         // Only add if our URL isn't already in the list
         let already_present = arr.iter().any(|e| {
             e.get("url").and_then(|u| u.as_str()) == Some(url.as_str())
