@@ -8,6 +8,8 @@ pub mod commands;
 
 use store::new_shared_store;
 use tauri::{Emitter, Manager, WebviewWindow};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -69,6 +71,9 @@ pub fn run() {
             let window = app.get_webview_window("main").unwrap();
             setup_window(&window);
 
+            // Setup tray icon
+            setup_tray(app)?;
+
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -76,21 +81,75 @@ pub fn run() {
 }
 
 fn setup_window(window: &WebviewWindow) {
-    // Center at top of primary monitor — window is always PANEL_W (580) wide
-    if let Ok(Some(monitor)) = window.primary_monitor() {
-        let scale = window.scale_factor().unwrap_or(1.0);
-        let screen_w = monitor.size().width as i32;
-        let win_w_logical = 580i32; // always panel width — never changes horizontally
-        let phys_w = (win_w_logical as f64 * scale).round() as i32;
-        let x = (screen_w - phys_w) / 2;
-        let _ = window.set_position(tauri::PhysicalPosition::new(x, 0));
-    }
+    // Center at top of primary monitor — use same logic as resize_window
+    let scale = window.scale_factor().unwrap_or(1.0);
+
+    // Try to get monitor containing the window first, then primary
+    let monitor = window.current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+
+    let screen_w = monitor
+        .map(|m| m.size().width as i32)
+        .unwrap_or(1920);
+
+    let win_w_logical = 580i32; // always panel width — never changes horizontally
+    let x = ((screen_w as f64 - win_w_logical as f64 * scale) / 2.0).round() as i32;
+    let _ = window.set_position(tauri::PhysicalPosition::new(x.max(0), 0));
 
     // Set always-on-top, non-activating (Windows only)
     #[cfg(target_os = "windows")]
     set_window_flags(window);
 
     let _ = window.show();
+}
+
+fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    // Create menu items
+    let show_i = MenuItem::with_id(app, "show", "显示/隐藏", true, None::<&str>)?;
+    let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+
+    let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
+
+    let _ = TrayIconBuilder::new()
+        .icon(app.default_window_icon().unwrap().clone())
+        .tooltip("win-notchi")
+        .menu(&menu)
+        .on_menu_event(|app: &tauri::AppHandle, event| {
+            match event.id().as_ref() {
+                "show" => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let is_visible = window.is_visible().unwrap_or(false);
+                        if is_visible {
+                            let _ = window.hide();
+                        } else {
+                            let _ = window.show();
+                        }
+                    }
+                }
+                "quit" => {
+                    app.exit(0);
+                }
+                _ => {}
+            }
+        })
+        .on_tray_icon_event(|tray: &tauri::tray::TrayIcon, event| {
+            if let TrayIconEvent::Click { .. } = event {
+                let app = tray.app_handle();
+                if let Some(window) = app.get_webview_window("main") {
+                    let is_visible = window.is_visible().unwrap_or(false);
+                    if is_visible {
+                        let _ = window.hide();
+                    } else {
+                        let _ = window.show();
+                    }
+                }
+            }
+        })
+        .build(app)?;
+
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]

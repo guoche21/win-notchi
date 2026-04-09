@@ -103,8 +103,8 @@ export default function App() {
           resizeTimer.current = null;
           setShowPanel(false);
           setFading(false);
-          // Shrink to pill size — width shrinks to PILL_W so transparent sides don't block clicks
-          resizeWindow(PILL_W, PILL_H).catch(console.error);
+          // Keep window at PANEL_W — CSS handles the visual shrink
+          resizeWindow(PANEL_W, PILL_H).catch(console.error);
         }, CONTENT_FADE_MS);
       }, fadeDelay);
     }, 150);
