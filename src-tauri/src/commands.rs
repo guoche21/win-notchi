@@ -48,7 +48,7 @@ pub async fn jump_to_session(
 pub fn resize_window(window: WebviewWindow, width: u32, height: u32) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Foundation::{HWND, RECT};
         use windows::Win32::UI::WindowsAndMessaging::*;
 
         if let Ok(hwnd) = window.hwnd() {
@@ -56,15 +56,22 @@ pub fn resize_window(window: WebviewWindow, width: u32, height: u32) -> Result<(
             let scale = window.scale_factor().unwrap_or(1.0);
             let phys_w = (width as f64 * scale).round() as i32;
             let phys_h = (height as f64 * scale).round() as i32;
+
+            // Get screen width to calculate centered X position
+            let screen_w = window.primary_monitor()
+                .ok().flatten()
+                .map(|m| m.size().width as i32)
+                .unwrap_or(1920); // fallback
+            let x = (screen_w - phys_w) / 2;
+
             unsafe {
-                // SWP_NOMOVE: never change X position — window is always centered for PANEL_W.
-                // Only height (and width) changes; no horizontal repositioning = no flicker.
+                // Atomically set position (centered) + size to avoid flicker
                 let _ = SetWindowPos(
                     hwnd,
                     None,
-                    0, 0,
+                    x, 0,  // Y is always 0 (top of screen)
                     phys_w, phys_h,
-                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
                 );
             }
             return Ok(());

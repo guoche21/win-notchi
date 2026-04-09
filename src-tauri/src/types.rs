@@ -54,11 +54,12 @@ pub struct SessionFile {
     pub started_at: u64,
     pub kind: String,
     pub name: Option<String>, // Session name (may differ from cwd-derived name)
+    pub terminal_type: Option<String>, // TERM_PROGRAM from hook (vscode, wt, etc.)
 }
 
 /// Hook payload from Claude Code HTTP POST.
 /// Claude Code sends snake_case field names — no rename needed.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HookPayload {
     pub session_id: String,
     pub hook_event_name: String,

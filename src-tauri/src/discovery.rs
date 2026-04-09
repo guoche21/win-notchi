@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::time::{interval, Duration, MissedTickBehavior};
@@ -5,6 +6,56 @@ use tauri::{AppHandle, Emitter};
 
 use crate::store::SharedStore;
 use crate::types::SessionFile;
+
+/// Read raw JSON from session file to preserve all fields when writing back.
+fn read_session_file_raw(path: &std::path::Path) -> Option<(u32, HashMap<String, serde_json::Value>)> {
+    let content = std::fs::read_to_string(path).ok()?;
+    let json: HashMap<String, serde_json::Value> = serde_json::from_str(&content).ok()?;
+
+    // Extract pid from filename (e.g., "1234.json" -> 1234)
+    let pid = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.parse::<u32>().ok())?;
+
+    Some((pid, json))
+}
+
+/// Write default name to session file if not present.
+/// Returns true if written.
+fn ensure_session_name(path: &std::path::Path, session_id: &str, cwd: &str) -> bool {
+    let (pid, mut json) = match read_session_file_raw(path) {
+        Some(v) => v,
+        None => return false,
+    };
+
+    // Check if name already exists
+    if json.contains_key("name") {
+        return false;
+    }
+
+    // Generate name: cwd_last_segment + "-" + session_id_prefix (first 6 chars)
+    let cwd_name = cwd.split(['/', '\\'])
+        .filter(|s| !s.is_empty())
+        .last()
+        .unwrap_or("session");
+    let session_prefix = &session_id[..session_id.len().min(6)];
+    let default_name = format!("{}-{}", cwd_name, session_prefix);
+
+    // Update json and write back
+    json.insert("name".to_string(), serde_json::Value::String(default_name.clone()));
+
+    match std::fs::write(path, serde_json::to_string_pretty(&json).unwrap_or_default()) {
+        Ok(_) => {
+            eprintln!("[discovery] Auto-set name for pid={}: '{}'", pid, default_name);
+            true
+        }
+        Err(e) => {
+            eprintln!("[discovery] Failed to write name for pid={}: {}", pid, e);
+            false
+        }
+    }
+}
 
 fn claude_sessions_dir() -> PathBuf {
     let home = std::env::var("USERPROFILE")
@@ -60,14 +111,32 @@ pub async fn run_discovery(store: SharedStore, app: AppHandle) {
         let sessions = {
             let mut s = store.lock().await;
             for sf in &files {
+                // Ensure session file has a name (auto-set if missing)
+                let file_path = sessions_dir.join(format!("{}.json", sf.pid));
+                if sf.name.is_none() {
+                    ensure_session_name(&file_path, &sf.session_id, &sf.cwd);
+                }
+
                 eprintln!("[discovery] upsert session_id={} pid={} cwd={}", sf.session_id, sf.pid, sf.cwd);
-                s.upsert_from_file(&sf.session_id, sf.pid, &sf.cwd, sf.started_at);
+                // Re-read file to get potentially updated name (e.g., after /rename)
+                let current_name = read_session_file_raw(&file_path)
+                    .and_then(|(_, json)| json.get("name").cloned())
+                    .and_then(|v| v.as_str().map(String::from));
+                s.upsert_from_file(&sf.session_id, sf.pid, &sf.cwd, sf.started_at, sf.terminal_type.as_deref(), current_name.as_deref());
+
                 // Set tab_title using name from session file (for jump functionality)
-                if let Some(ref name) = sf.name {
+                // If name was just set above, re-read to get the new value
+                let tab_title = sf.name.clone().or_else(|| {
+                    // Try to read the name we just wrote
+                    read_session_file_raw(&file_path)
+                        .and_then(|(_, json)| json.get("name").cloned())
+                        .and_then(|v| v.as_str().map(String::from))
+                });
+
+                if let Some(name) = tab_title {
                     if let Some(session) = s.sessions.get_mut(&sf.pid) {
-                        if session.tab_title.is_none() {
-                            session.tab_title = Some(name.clone());
-                        }
+                        // Always update tab_title from file (allow name changes)
+                        session.tab_title = Some(name.clone());
                     }
                 }
             }

@@ -5,6 +5,7 @@ import { Pill } from './components/Pill';
 import { SessionPanel } from './components/SessionPanel';
 import { useSessions } from './hooks/useSessions';
 
+const PILL_W = 280;  // must match .pill { width } in CSS
 const PILL_H = 52;
 const PANEL_W = 580;
 const ROW_H = 76;
@@ -102,8 +103,8 @@ export default function App() {
           resizeTimer.current = null;
           setShowPanel(false);
           setFading(false);
-          // Only shrink height once content is fully hidden — width stays PANEL_W (no horizontal move = no flicker)
-          resizeWindow(PANEL_W, PILL_H).catch(console.error);
+          // Shrink to pill size — width shrinks to PILL_W so transparent sides don't block clicks
+          resizeWindow(PILL_W, PILL_H).catch(console.error);
         }, CONTENT_FADE_MS);
       }, fadeDelay);
     }, 150);
