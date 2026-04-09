@@ -5,30 +5,43 @@ import { Pill } from './components/Pill';
 import { SessionPanel } from './components/SessionPanel';
 import { useSessions } from './hooks/useSessions';
 
-const PILL_W = 200;
-const PILL_H = 36;
-const PANEL_W = 460;
-const ROW_H = 52;  // approx height per session row (no pending)
-const APPROVE_H = 110; // extra height for approve block
-const ASK_H = 120;    // extra height per ask block
+const PILL_H = 52;
+const PANEL_W = 580;
+const ROW_H = 76;
+const APPROVE_H = 160;
+const ASK_H = 170;
+
+const CONTENT_FADE_MS = 150;   // content opacity transition — must match CSS
+const COLLAPSE_WIDTH_MS = 350; // .content-container collapse width transition
+// Extra padding so the window is always big enough; avoids resize-on-expand flicker
+const WINDOW_H_PAD = 40;
 
 function calcPanelHeight(sessions: SessionState[]): number {
   let h = 0;
   for (const s of sessions) {
     h += ROW_H;
     if (s.status === 'WaitingApprove') h += APPROVE_H;
-    if (s.status === 'WaitingAsk') h += ASK_H + (s.pending?.options.length ?? 0) * 32;
+    if (s.status === 'WaitingAsk') h += ASK_H + (s.pending?.options.length ?? 0) * 40;
   }
-  return Math.max(h, 52); // at least one row height
+  return Math.max(h, ROW_H);
 }
 
 export default function App() {
   const { sessions, respondToHook, jumpToSession, resizeWindow } = useSessions();
+
   const [expanded, setExpanded] = useState(false);
+  const [containerH, setContainerH] = useState(PILL_H);
+  const [showPanel, setShowPanel] = useState(false);
+  const [fading, setFading] = useState(false);
+
   const [toast, setToast] = useState<string | null>(null);
   const collapseTimer = useRef<number | null>(null);
+  const fadeTimer = useRef<number | null>(null);
+  const resizeTimer = useRef<number | null>(null);
+  const autoCollapseTimer = useRef<number | null>(null);
+  // Track which session just finished — show "Click to jump" hint for this session only
+  const [justFinishedId, setJustFinishedId] = useState<string | null>(null);
 
-  // Listen for hooks-configured event
   useEffect(() => {
     const unlistenPromise = listen('hooks-configured', () => {
       showToast('Hooks configured. Restart Claude Code sessions.');
@@ -36,38 +49,96 @@ export default function App() {
     return () => { unlistenPromise.then(fn => fn()); };
   }, []);
 
+  const clearAllTimers = () => {
+    if (collapseTimer.current) { clearTimeout(collapseTimer.current); collapseTimer.current = null; }
+    if (fadeTimer.current) { clearTimeout(fadeTimer.current); fadeTimer.current = null; }
+    if (resizeTimer.current) { clearTimeout(resizeTimer.current); resizeTimer.current = null; }
+    if (autoCollapseTimer.current) { clearTimeout(autoCollapseTimer.current); autoCollapseTimer.current = null; }
+  };
+
+  // Bug fix 1: don't resize window on expand — keep it at PANEL_W always while expanded.
+  // Window is only shrunk back on collapse, avoiding the one-frame "pill shifted right" flicker.
   const expand = useCallback(() => {
-    if (collapseTimer.current) {
-      clearTimeout(collapseTimer.current);
-      collapseTimer.current = null;
+    clearAllTimers();
+    // Clear auto-collapse timer when user manually expands (hover)
+    if (autoCollapseTimer.current) {
+      clearTimeout(autoCollapseTimer.current);
+      autoCollapseTimer.current = null;
     }
-    setExpanded(true);
     const h = calcPanelHeight(sessions);
-    resizeWindow(PANEL_W, h).catch(console.error);
+    // Resize window to panel size before CSS animation starts so there's always enough room.
+    // We do NOT shrink the window during collapse until content has fully faded out.
+    resizeWindow(PANEL_W, h + WINDOW_H_PAD).catch(console.error);
+    setExpanded(true);
+    setContainerH(h);
+    setFading(true);
+
+    fadeTimer.current = window.setTimeout(() => {
+      fadeTimer.current = null;
+      setShowPanel(true);
+      setFading(false);
+    }, CONTENT_FADE_MS);
   }, [sessions, resizeWindow]);
 
-  // Auto-expand when there are pending sessions
-  useEffect(() => {
-    const hasPending = sessions.some(
-      s => s.status === 'WaitingApprove' || s.status === 'WaitingAsk'
-    );
-    if (hasPending && !expanded) {
-      expand();
-    }
-  }, [sessions, expand]);
-
   const scheduleCollapse = useCallback(() => {
-    // Don't collapse if there are pending actions
     const hasPending = sessions.some(
       s => s.status === 'WaitingApprove' || s.status === 'WaitingAsk'
     );
     if (hasPending) return;
 
     collapseTimer.current = window.setTimeout(() => {
+      collapseTimer.current = null;
       setExpanded(false);
-      resizeWindow(PILL_W, PILL_H).catch(console.error);
-    }, 400);
+      setContainerH(PILL_H);
+      // Clear the "just finished" hint when user leaves the panel
+      setJustFinishedId(null);
+
+      const fadeDelay = COLLAPSE_WIDTH_MS - CONTENT_FADE_MS;
+      fadeTimer.current = window.setTimeout(() => {
+        fadeTimer.current = null;
+        setFading(true);
+
+        resizeTimer.current = window.setTimeout(() => {
+          resizeTimer.current = null;
+          setShowPanel(false);
+          setFading(false);
+          // Only shrink height once content is fully hidden — width stays PANEL_W (no horizontal move = no flicker)
+          resizeWindow(PANEL_W, PILL_H).catch(console.error);
+        }, CONTENT_FADE_MS);
+      }, fadeDelay);
+    }, 150);
   }, [sessions, resizeWindow]);
+
+  // Bug fix 2: keep panel height in sync with sessions while expanded
+  useEffect(() => {
+    if (!expanded) return;
+    const h = calcPanelHeight(sessions);
+    setContainerH(h);
+    resizeWindow(PANEL_W, h + WINDOW_H_PAD).catch(console.error);
+  }, [sessions, expanded, resizeWindow]);
+
+  // Auto-expand when there are pending sessions (both Approve and Ask)
+  useEffect(() => {
+    const hasPending = sessions.some(
+      s => s.status === 'WaitingApprove' || s.status === 'WaitingAsk'
+    );
+    if (hasPending && !expanded) expand();
+  }, [sessions, expand]);
+
+  // Auto-expand when Claude finishes; collapse after 10s if user never hovered
+  useEffect(() => {
+    const unlistenPromise = listen<string>('session-finished', (event) => {
+      if (!expanded) expand();
+      // Mark this session as just finished — show "Click to jump" hint
+      setJustFinishedId(event.payload);
+      // Auto-collapse after 10s if user never interacted
+      autoCollapseTimer.current = window.setTimeout(() => {
+        autoCollapseTimer.current = null;
+        scheduleCollapse();
+      }, 10000);
+    });
+    return () => { unlistenPromise.then(fn => fn()); };
+  }, [expanded, expand, scheduleCollapse]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -76,10 +147,8 @@ export default function App() {
 
   const handleApprove = async (session_id: string, decision: string) => {
     await respondToHook(session_id, decision).catch(console.error);
-  };
-
-  const handleAnswer = async (session_id: string, answer: string) => {
-    await respondToHook(session_id, answer).catch(console.error);
+    // Trigger collapse after responding — pending state cleared, panel should shrink
+    scheduleCollapse();
   };
 
   const handleJump = async (session_id: string) => {
@@ -87,21 +156,26 @@ export default function App() {
   };
 
   return (
-    <div
-      style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}
-      onMouseEnter={expand}
-      onMouseLeave={scheduleCollapse}
-    >
-      {!expanded ? (
-        <Pill sessions={sessions} onExpand={expand} />
-      ) : (
-        <SessionPanel
-          sessions={sessions}
-          onApprove={handleApprove}
-          onAnswer={handleAnswer}
-          onJump={handleJump}
-        />
-      )}
+    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div
+        className={`content-container${expanded ? ' expanded' : ''}`}
+        style={{ height: containerH }}
+        onMouseEnter={expand}
+        onMouseLeave={scheduleCollapse}
+      >
+        <div className={`content-inner${fading ? ' fading' : ''}`}>
+          {showPanel ? (
+            <SessionPanel
+              sessions={sessions}
+              onApprove={handleApprove}
+              onJump={handleJump}
+              highlightSessionId={justFinishedId}
+            />
+          ) : (
+            <Pill sessions={sessions} onExpand={expand} />
+          )}
+        </div>
+      </div>
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

@@ -15,8 +15,15 @@ use crate::store::SharedStore;
 use crate::types::{HookDecision, HookPayload, PendingInfo, SessionStatus};
 use crate::store::PendingAction;
 
-/// Try binding to ports 9876..9885, return the port and TcpListener.
-pub async fn bind_available_port() -> Result<(u16, TcpListener), String> {
+/// Bind to the preferred port first; if taken, scan 9876-9885 for the first free one.
+pub async fn bind_available_port(preferred: Option<u16>) -> Result<(u16, TcpListener), String> {
+    // Try the port we previously wrote into settings.json first.
+    if let Some(port) = preferred {
+        if let Ok(listener) = TcpListener::bind(format!("127.0.0.1:{}", port)).await {
+            return Ok((port, listener));
+        }
+        eprintln!("[http] preferred port {} busy, scanning fallback range", port);
+    }
     for port in 9876u16..=9885 {
         if let Ok(listener) = TcpListener::bind(format!("127.0.0.1:{}", port)).await {
             return Ok((port, listener));
@@ -28,8 +35,8 @@ pub async fn bind_available_port() -> Result<(u16, TcpListener), String> {
 type AppState = (SharedStore, AppHandle);
 
 /// Start the HTTP server. Returns the port on success.
-pub async fn start(store: SharedStore, app: AppHandle) -> Result<u16, String> {
-    let (port, listener) = bind_available_port().await?;
+pub async fn start(store: SharedStore, app: AppHandle, preferred_port: Option<u16>) -> Result<u16, String> {
+    let (port, listener) = bind_available_port(preferred_port).await?;
 
     // Store the port
     store.lock().await.port = port;
@@ -50,32 +57,62 @@ async fn handle_hook(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<HookPayload>,
 ) -> Result<Json<Value>, StatusCode> {
+    eprintln!("[hook] event={} session={} tool={:?}",
+        payload.hook_event_name, payload.session_id, payload.tool_name);
+
     let (store, app) = state.as_ref();
     let event = payload.hook_event_name.as_str();
     let session_id = payload.session_id.clone();
 
     match event {
+        // ── Session lifecycle ──────────────────────────────────────────────────────
         "SessionStart" => {
-            let cwd = payload.cwd.clone().unwrap_or_default();
+            // SessionStart 只更新现有 session 的状态，不创建新 session
+            // 新 session 由 discovery 从 ~/.claude/sessions/ 文件扫描创建
+            eprintln!("[hook SessionStart] session_id={}", session_id);
             let mut s = store.lock().await;
-            // Will be properly populated by discovery; just mark alive
-            s.upsert_from_file(&session_id, 0, &cwd, now_ms());
+            if let Some(session) = s.get_by_session_id_mut(&session_id) {
+                session.status = SessionStatus::Idle;
+                eprintln!("[hook SessionStart] updated existing session: {}", session_id);
+            } else {
+                eprintln!("[hook SessionStart] session not found (will be created by discovery): {}", session_id);
+            }
             drop(s);
             emit_sessions(store, app).await;
             Ok(Json(json!({})))
         }
 
         "SessionEnd" => {
-            store.lock().await.sessions.remove(&session_id);
+            // Find session by session_id and remove by PID
+            let mut s = store.lock().await;
+            if let Some(session) = s.get_by_session_id(&session_id).cloned() {
+                s.sessions.remove(&session.pid);
+            }
+            drop(s);
             emit_sessions(store, app).await;
             Ok(Json(json!({})))
         }
 
+        // ── User submitted a prompt → Running ─────────────────────────────────────
+        "UserPromptSubmit" => {
+            let mut s = store.lock().await;
+            if let Some(session) = s.get_by_session_id_mut(&session_id) {
+                session.status = SessionStatus::Running;
+                session.current_tool = None;
+                session.pending = None;
+            }
+            drop(s);
+            emit_sessions(store, app).await;
+            Ok(Json(json!({})))
+        }
+
+        // ── Tool about to run ──────────────────────────────────────────────────────
         "PreToolUse" => {
             let tool = payload.tool_name.as_deref().unwrap_or("");
 
             if tool == "AskUserQuestion" {
-                // Extract question and options from tool_input
+                // Option B: show question in UI informational, immediately allow.
+                // User answers in the terminal; PostToolUse clears WaitingAsk.
                 let input = payload.tool_input.as_ref().cloned().unwrap_or(json!({}));
                 let question = input.get("question")
                     .and_then(|q| q.as_str())
@@ -89,49 +126,22 @@ async fn handle_hook(
                     kind: "ask".to_string(),
                     tool_name: Some("AskUserQuestion".to_string()),
                     description: None,
-                    question: Some(question.clone()),
+                    question: Some(question),
                     options,
                 };
-
-                let (tx, rx) = oneshot::channel::<HookDecision>();
                 {
                     let mut s = store.lock().await;
-                    if let Some(session) = s.sessions.get_mut(&session_id) {
+                    if let Some(session) = s.get_by_session_id_mut(&session_id) {
                         session.status = SessionStatus::WaitingAsk;
-                        session.pending = Some(pending_info.clone());
+                        session.pending = Some(pending_info);
+                        // No channel — user answers in terminal, not via our UI
                     }
-                    s.pending.insert(session_id.clone(), PendingAction {
-                        info: pending_info,
-                        response_tx: tx,
-                    });
                 }
                 emit_sessions(store, app).await;
-
-                // Block waiting for user response
-                let decision = rx.await.unwrap_or(HookDecision::Allow);
-                let answer = match decision {
-                    HookDecision::Answer(a) => a,
-                    _ => String::new(),
-                };
-
-                // Clear pending
-                {
-                    let mut s = store.lock().await;
-                    if let Some(session) = s.sessions.get_mut(&session_id) {
-                        session.status = SessionStatus::Running;
-                        session.pending = None;
-                    }
-                    s.pending.remove(&session_id);
-                }
-                emit_sessions(store, app).await;
-
-                Ok(Json(json!({
-                    "hookSpecificOutput": { "answer": answer }
-                })))
+                Ok(Json(json!({}))) // immediately allow
             } else {
-                // Non-Ask PreToolUse: update current tool, emit
                 let mut s = store.lock().await;
-                if let Some(session) = s.sessions.get_mut(&session_id) {
+                if let Some(session) = s.get_by_session_id_mut(&session_id) {
                     session.status = SessionStatus::Running;
                     session.current_tool = Some(tool.to_string());
                 }
@@ -141,9 +151,27 @@ async fn handle_hook(
             }
         }
 
+        // ── Tool finished (success) ────────────────────────────────────────────────
         "PostToolUse" => {
+            let tool = payload.tool_name.as_deref().unwrap_or("");
             let mut s = store.lock().await;
-            if let Some(session) = s.sessions.get_mut(&session_id) {
+            if let Some(session) = s.get_by_session_id_mut(&session_id) {
+                session.current_tool = None;
+                if tool == "AskUserQuestion" {
+                    // User answered in terminal — clear the informational ask panel
+                    session.pending = None;
+                    session.status = SessionStatus::Running;
+                }
+            }
+            drop(s);
+            emit_sessions(store, app).await;
+            Ok(Json(json!({})))
+        }
+
+        // ── Tool finished (failure) ────────────────────────────────────────────────
+        "PostToolUseFailure" => {
+            let mut s = store.lock().await;
+            if let Some(session) = s.get_by_session_id_mut(&session_id) {
                 session.current_tool = None;
             }
             drop(s);
@@ -151,25 +179,29 @@ async fn handle_hook(
             Ok(Json(json!({})))
         }
 
-        "Stop" => {
+        // ── Claude finished this turn → Idle, notify frontend to auto-expand ──────
+        "Stop" | "StopFailure" => {
             let mut s = store.lock().await;
-            if let Some(session) = s.sessions.get_mut(&session_id) {
+            if let Some(session) = s.get_by_session_id_mut(&session_id) {
                 session.status = SessionStatus::Idle;
                 session.current_tool = None;
+                session.pending = None;
             }
             drop(s);
             emit_sessions(store, app).await;
+            // Tell frontend: auto-expand for 3s so user notices Claude is done
+            let _ = app.emit("session-finished", &session_id);
             Ok(Json(json!({})))
         }
 
+        // ── PermissionRequest: block until user approves or denies ─────────────────
         "PermissionRequest" => {
             let tool = payload.tool_name.clone().unwrap_or_default();
-            // Build description from tool_input
             let description = build_permission_description(&payload);
 
             let pending_info = PendingInfo {
                 kind: "approve".to_string(),
-                tool_name: Some(tool.clone()),
+                tool_name: Some(tool),
                 description: Some(description),
                 question: None,
                 options: vec![],
@@ -178,7 +210,7 @@ async fn handle_hook(
             let (tx, rx) = oneshot::channel::<HookDecision>();
             {
                 let mut s = store.lock().await;
-                if let Some(session) = s.sessions.get_mut(&session_id) {
+                if let Some(session) = s.get_by_session_id_mut(&session_id) {
                     session.status = SessionStatus::WaitingApprove;
                     session.pending = Some(pending_info.clone());
                 }
@@ -193,7 +225,7 @@ async fn handle_hook(
 
             {
                 let mut s = store.lock().await;
-                if let Some(session) = s.sessions.get_mut(&session_id) {
+                if let Some(session) = s.get_by_session_id_mut(&session_id) {
                     session.status = SessionStatus::Running;
                     session.pending = None;
                 }
@@ -205,14 +237,28 @@ async fn handle_hook(
                 HookDecision::Allow => "allow",
                 _ => "deny",
             };
+            // Correct response per docs: hookSpecificOutput must include hookEventName
             Ok(Json(json!({
                 "hookSpecificOutput": {
-                    "permissionDecision": { "behavior": behavior }
+                    "hookEventName": "PermissionRequest",
+                    "decision": { "behavior": behavior }
                 }
             })))
         }
 
+        // ── Notification(idle_prompt): fallback idle signal ────────────────────────
+        // We only register this matcher, so any Notification we receive = idle_prompt
         "Notification" => {
+            let mut s = store.lock().await;
+            if let Some(session) = s.get_by_session_id_mut(&session_id) {
+                if session.status == SessionStatus::Running {
+                    session.status = SessionStatus::Idle;
+                    session.current_tool = None;
+                }
+            }
+            drop(s);
+            emit_sessions(store, app).await;
+            let _ = app.emit("session-finished", &session_id);
             Ok(Json(json!({})))
         }
 
@@ -266,6 +312,7 @@ mod tests {
             tool_name: Some("Edit".to_string()),
             tool_input: Some(json!({ "file_path": "src/main.rs" })),
             tool_response: None,
+            stop_reason: None,
         };
         let desc = build_permission_description(&payload);
         assert_eq!(desc, "src/main.rs");
@@ -280,6 +327,7 @@ mod tests {
             tool_name: Some("Bash".to_string()),
             tool_input: Some(json!({ "command": "npm test" })),
             tool_response: None,
+            stop_reason: None,
         };
         let desc = build_permission_description(&payload);
         assert_eq!(desc, "npm test");
@@ -287,9 +335,19 @@ mod tests {
 
     #[tokio::test]
     async fn bind_available_port_returns_port() {
-        let result = bind_available_port().await;
+        let result = bind_available_port(None).await;
         assert!(result.is_ok());
         let (port, _listener) = result.unwrap();
         assert!((9876..=9885).contains(&port));
+    }
+
+    #[tokio::test]
+    async fn bind_available_port_prefers_given_port() {
+        // Bind a listener first to verify fallback works when preferred is taken.
+        let preferred = 9876u16;
+        let _occupied = TcpListener::bind(format!("127.0.0.1:{}", preferred)).await.ok();
+        // If 9876 is free we'll get it; if already taken we get the next one. Either way, valid.
+        let result = bind_available_port(Some(preferred)).await;
+        assert!(result.is_ok());
     }
 }

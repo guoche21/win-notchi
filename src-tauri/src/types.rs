@@ -1,5 +1,14 @@
 use serde::{Deserialize, Serialize};
 
+/// Terminal type where the session is running.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum TerminalType {
+    WindowsTerminal,
+    VSCode,
+    Cursor,
+    Other,
+}
+
 /// Status of a Claude Code session.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum SessionStatus {
@@ -26,6 +35,8 @@ pub struct SessionState {
     pub pid: u32,
     pub cwd: String,
     pub name: String,          // last path component of cwd
+    pub tab_title: Option<String>, // WT tab title set at SessionStart (used for jump)
+    pub terminal_type: TerminalType, // Source terminal (WT, VSCode, etc.)
     pub status: SessionStatus,
     pub current_tool: Option<String>,
     pub elapsed_secs: u64,
@@ -42,11 +53,12 @@ pub struct SessionFile {
     pub cwd: String,
     pub started_at: u64,
     pub kind: String,
+    pub name: Option<String>, // Session name (may differ from cwd-derived name)
 }
 
 /// Hook payload from Claude Code HTTP POST.
+/// Claude Code sends snake_case field names — no rename needed.
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct HookPayload {
     pub session_id: String,
     pub hook_event_name: String,
@@ -54,6 +66,8 @@ pub struct HookPayload {
     pub tool_name: Option<String>,
     pub tool_input: Option<serde_json::Value>,
     pub tool_response: Option<serde_json::Value>,
+    /// Present on Stop / StopFailure
+    pub stop_reason: Option<String>,
 }
 
 /// What the user decided for a blocking hook.
@@ -100,8 +114,8 @@ mod tests {
     #[test]
     fn hook_payload_optional_fields() {
         let raw = r#"{
-            "sessionId": "s1",
-            "hookEventName": "SessionStart",
+            "session_id": "s1",
+            "hook_event_name": "SessionStart",
             "cwd": "C:\\test"
         }"#;
         let p: HookPayload = serde_json::from_str(raw).unwrap();

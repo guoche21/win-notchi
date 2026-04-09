@@ -29,16 +29,28 @@ pub fn run() {
             let store_http = store.clone();
             let app_http = app_handle.clone();
             tauri::async_runtime::spawn(async move {
-                match http_server::start(store_http, app_http.clone()).await {
+                // Read the port we last wrote into settings.json; try to reuse it.
+                let old_port = settings::read_configured_port();
+                eprintln!("HTTP hook server: preferred port={:?}", old_port);
+
+                match http_server::start(store_http, app_http.clone(), old_port).await {
                     Ok(port) => {
                         eprintln!("HTTP hook server on port {}", port);
-                        // Setup hooks in settings.json
-                        match settings::setup_hooks(port) {
+
+                        let result = match old_port {
+                            Some(op) if op != port => {
+                                // Port changed — remove old URL entries, add new ones.
+                                settings::update_hook_port(op, port).map(|_| true)
+                            }
+                            _ => settings::setup_hooks(port),
+                        };
+
+                        match result {
                             Ok(true) => {
                                 let _ = app_http.emit("hooks-configured", ());
-                                eprintln!("Hooks written to settings.json");
+                                eprintln!("Hooks written to settings.json (port={})", port);
                             }
-                            Ok(false) => eprintln!("Hooks already configured"),
+                            Ok(false) => eprintln!("Hooks already configured on port {}", port),
                             Err(e) => eprintln!("Failed to write hooks: {}", e),
                         }
                     }
@@ -64,11 +76,13 @@ pub fn run() {
 }
 
 fn setup_window(window: &WebviewWindow) {
-    // Center at top of primary monitor
+    // Center at top of primary monitor — window is always PANEL_W (580) wide
     if let Ok(Some(monitor)) = window.primary_monitor() {
+        let scale = window.scale_factor().unwrap_or(1.0);
         let screen_w = monitor.size().width as i32;
-        let win_w = 200i32; // initial collapsed width
-        let x = (screen_w - win_w) / 2;
+        let win_w_logical = 580i32; // always panel width — never changes horizontally
+        let phys_w = (win_w_logical as f64 * scale).round() as i32;
+        let x = (screen_w - phys_w) / 2;
         let _ = window.set_position(tauri::PhysicalPosition::new(x, 0));
     }
 
@@ -87,6 +101,7 @@ fn set_window_flags(window: &WebviewWindow) {
     if let Ok(hwnd) = window.hwnd() {
         let hwnd = HWND(hwnd.0 as _);
         unsafe {
+            // Non-activating tool window (no taskbar entry)
             let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             SetWindowLongPtrW(
                 hwnd,

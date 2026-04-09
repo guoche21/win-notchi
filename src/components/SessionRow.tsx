@@ -1,25 +1,15 @@
-import type { SessionState } from '../types';
+import { getStatusColor, type SessionState } from '../types';
 import { ApproveBlock } from './ApproveBlock';
 import { AskBlock } from './AskBlock';
 
 interface SessionRowProps {
   session: SessionState;
   onApprove: (id: string, decision: string) => void;
-  onAnswer: (id: string, answer: string) => void;
   onJump: (id: string) => void;
+  highlight?: boolean;
 }
 
-function dotColor(status: SessionState['status']): string {
-  switch (status) {
-    case 'Running': return '#4ade80';
-    case 'WaitingApprove': return '#fbbf24';
-    case 'WaitingAsk': return '#a78bfa';
-    case 'Idle': return '#22d3ee';
-    default: return '#5a6688';
-  }
-}
-
-function statusLabel(session: SessionState): { text: string; className: string } {
+function statusLabel(session: SessionState, highlight?: boolean): { text: string; className: string } {
   switch (session.status) {
     case 'Running':
       return {
@@ -32,8 +22,10 @@ function statusLabel(session: SessionState): { text: string; className: string }
       return { text: '⚡ Permission Request', className: 'warn' };
     case 'WaitingAsk':
       return { text: '? Asking', className: 'ask' };
-    case 'Idle':
-      return { text: `Idle · ${formatElapsed(session.elapsed_secs)}`, className: '' };
+    case 'Idle': {
+      const hint = highlight ? 'Done! Click to jump for more detail' : '';
+      return { text: hint || `Idle · ${formatElapsed(session.elapsed_secs)}`, className: highlight ? 'idle-hint' : '' };
+    }
     default:
       return { text: 'Unknown', className: '' };
   }
@@ -46,13 +38,13 @@ function formatElapsed(secs: number): string {
   return `${m}m ${s.toString().padStart(2, '0')}s`;
 }
 
-export function SessionRow({ session, onApprove, onAnswer, onJump }: SessionRowProps) {
-  const { text, className } = statusLabel(session);
-  const color = dotColor(session.status);
+export function SessionRow({ session, onApprove, onJump, highlight }: SessionRowProps) {
+  const { text, className } = statusLabel(session, highlight);
+  const color = getStatusColor(session.status);
 
   return (
     <div className="session-row">
-      <div className="session-row-header">
+      <div className="session-row-header" onClick={() => onJump(session.session_id)}>
         <span className="status-dot" style={{ background: color, flexShrink: 0, marginTop: 1 }} />
         <div className="session-info">
           <div className="session-name" title={session.cwd}>
@@ -60,12 +52,6 @@ export function SessionRow({ session, onApprove, onAnswer, onJump }: SessionRowP
           </div>
           <div className={`session-sub${className ? ` ${className}` : ''}`}>{text}</div>
         </div>
-        <button
-          className="jump-btn"
-          onClick={(e) => { e.stopPropagation(); onJump(session.session_id); }}
-        >
-          Jump →
-        </button>
       </div>
 
       {session.status === 'WaitingApprove' && session.pending?.kind === 'approve' && (
@@ -77,10 +63,7 @@ export function SessionRow({ session, onApprove, onAnswer, onJump }: SessionRowP
       )}
 
       {session.status === 'WaitingAsk' && session.pending?.kind === 'ask' && (
-        <AskBlock
-          pending={session.pending}
-          onAnswer={(answer) => onAnswer(session.session_id, answer)}
-        />
+        <AskBlock pending={session.pending} />
       )}
     </div>
   );

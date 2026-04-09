@@ -1,19 +1,12 @@
-import type { SessionState } from '../types';
+import { getStatusColor, getPillColor, type SessionState } from '../types';
 
 interface PillProps {
   sessions: SessionState[];
   onExpand: () => void;
 }
 
-function statusColor(sessions: SessionState[]): string {
-  if (sessions.some(s => s.status === 'WaitingApprove')) return '#fbbf24';
-  if (sessions.some(s => s.status === 'WaitingAsk')) return '#a78bfa';
-  if (sessions.some(s => s.status === 'Running')) return '#4ade80';
-  return '#5a6688';
-}
-
 export function Pill({ sessions, onExpand }: PillProps) {
-  const color = statusColor(sessions);
+  const color = getPillColor(sessions);
   const approveCount = sessions.filter(s => s.status === 'WaitingApprove').length;
   const askCount = sessions.filter(s => s.status === 'WaitingAsk').length;
   const urgent = approveCount + askCount;
@@ -25,7 +18,7 @@ export function Pill({ sessions, onExpand }: PillProps) {
           <span
             key={s.session_id}
             className="status-dot"
-            style={{ background: dotColor(s.status) }}
+            style={{ background: getStatusColor(s.status) }}
           />
         ))}
         {sessions.length === 0 && (
@@ -43,14 +36,4 @@ export function Pill({ sessions, onExpand }: PillProps) {
       )}
     </div>
   );
-}
-
-function dotColor(status: SessionState['status']): string {
-  switch (status) {
-    case 'Running': return '#4ade80';
-    case 'WaitingApprove': return '#fbbf24';
-    case 'WaitingAsk': return '#a78bfa';
-    case 'Idle': return '#22d3ee';
-    default: return '#5a6688';
-  }
 }

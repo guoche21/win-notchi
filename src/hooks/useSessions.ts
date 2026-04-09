@@ -23,11 +23,12 @@ export function useSessions() {
   }, []);
 
   const respondToHook = async (session_id: string, decision: string) => {
-    await invoke('respond_to_hook', { session_id, decision });
+    // Tauri 2 expects camelCase arg names on the JS side
+    await invoke('respond_to_hook', { sessionId: session_id, decision });
   };
 
   const jumpToSession = async (session_id: string) => {
-    await invoke('jump_to_session', { session_id });
+    await invoke('jump_to_session', { sessionId: session_id });
   };
 
   const resizeWindow = async (width: number, height: number) => {

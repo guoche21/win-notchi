@@ -30,21 +30,52 @@ pub async fn jump_to_session(
     session_id: String,
     store: State<'_, SharedStore>,
 ) -> Result<(), String> {
-    let pid = {
+    let (pid, tab_title, terminal_type) = {
         let s = store.lock().await;
-        s.sessions.get(&session_id)
-            .map(|s| s.pid)
-            .ok_or_else(|| format!("Session {} not found", session_id))?
+        let session = s.get_by_session_id(&session_id)
+            .ok_or_else(|| format!("Session {} not found", session_id))?;
+        // Use tab_title if set (by SessionStart), otherwise fallback to name
+        let title = session.tab_title.clone().unwrap_or_else(|| session.name.clone());
+        (session.pid, title, session.terminal_type.clone())
     };
-    if pid == 0 {
-        return Err("Session PID not known yet".to_string());
-    }
-    jump_to_session_window(pid)
+    jump_to_session_window(pid, &tab_title, terminal_type)
 }
 
-/// Resize the floating window (collapse/expand).
+/// Resize the floating window (collapse/expand), keeping it horizontally centered.
+/// On Windows, uses SetWindowPos for an atomic position+size change to avoid a
+/// one-frame flicker caused by separate set_position / set_size calls.
 #[tauri::command]
 pub fn resize_window(window: WebviewWindow, width: u32, height: u32) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::*;
+
+        if let Ok(hwnd) = window.hwnd() {
+            let hwnd = HWND(hwnd.0 as _);
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let phys_w = (width as f64 * scale).round() as i32;
+            let phys_h = (height as f64 * scale).round() as i32;
+            unsafe {
+                // SWP_NOMOVE: never change X position — window is always centered for PANEL_W.
+                // Only height (and width) changes; no horizontal repositioning = no flicker.
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0, 0,
+                    phys_w, phys_h,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE,
+                );
+            }
+            return Ok(());
+        }
+    }
+    // Fallback for non-Windows
+    if let Ok(Some(monitor)) = window.primary_monitor() {
+        let screen_w = monitor.size().width as i32;
+        let x = (screen_w - width as i32) / 2;
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, 0));
+    }
     window.set_size(tauri::PhysicalSize::new(width, height))
         .map_err(|e| e.to_string())
 }

@@ -8,9 +8,16 @@ fn claude_settings_path() -> PathBuf {
     PathBuf::from(home).join(".claude").join("settings.json")
 }
 
-/// Build the hook entry object for a given event and port.
-fn hook_entry(url: &str) -> Value {
-    json!({ "type": "http", "url": url, "timeout": 120 })
+/// Build the hook rule object for a given event, port, and optional matcher.
+/// Claude Code hook format: each array item is a rule with a nested "hooks" array.
+fn hook_entry(url: &str, matcher: Option<&str>) -> Value {
+    let mut rule = json!({
+        "hooks": [{ "type": "http", "url": url, "timeout": 120 }]
+    });
+    if let Some(m) = matcher {
+        rule["matcher"] = json!(m);
+    }
+    rule
 }
 
 /// Merge required hooks into a settings JSON value.
@@ -24,26 +31,80 @@ pub fn merge_hooks(settings: &mut Value, port: u16) {
     }
     let hooks = settings["hooks"].as_object_mut().expect("hooks is always an object here");
 
-    let events = [
-        "SessionStart", "SessionEnd", "PreToolUse", "PostToolUse",
-        "Stop", "PermissionRequest", "Notification",
+    // (event, matcher) — None means no matcher (fire for all)
+    let events: &[(&str, Option<&str>)] = &[
+        ("SessionStart",        None),
+        ("SessionEnd",          None),
+        ("UserPromptSubmit",    None),
+        ("PreToolUse",          None),
+        ("PostToolUse",         None),
+        ("PostToolUseFailure",  None),
+        ("Stop",                None),
+        ("StopFailure",         None),
+        ("PermissionRequest",   None),
+        ("Notification",        Some("idle_prompt")),
     ];
 
-    for event in &events {
+    for (event, matcher) in events {
         let entry = hooks.entry(*event).or_insert_with(|| json!([]));
-        // If existing entry is not an array (malformed), replace it with a fresh array
         if !entry.is_array() {
             *entry = json!([]);
         }
         let arr = entry.as_array_mut().expect("entry is always an array here");
-        // Only add if our URL isn't already in the list
-        let already_present = arr.iter().any(|e| {
-            e.get("url").and_then(|u| u.as_str()) == Some(url.as_str())
+
+        // Our entry is present if an existing rule has our URL AND the same matcher.
+        let already_present = arr.iter().any(|rule| {
+            let url_ok = rule.get("hooks")
+                .and_then(|h| h.as_array())
+                .map_or(false, |actions| {
+                    actions.iter().any(|a| {
+                        a.get("url").and_then(|u| u.as_str()) == Some(url.as_str())
+                    })
+                });
+            let matcher_ok = match matcher {
+                None    => rule.get("matcher").is_none(),
+                Some(m) => rule.get("matcher").and_then(|v| v.as_str()) == Some(*m),
+            };
+            url_ok && matcher_ok
         });
+
         if !already_present {
-            arr.push(hook_entry(&url));
+            arr.push(hook_entry(&url, *matcher));
         }
     }
+}
+
+/// Read the port we previously wrote into settings.json.
+/// Scans all hook arrays for our `http://localhost:{port}/hooks` pattern.
+pub fn read_configured_port() -> Option<u16> {
+    let path = claude_settings_path();
+    if !path.exists() {
+        return None;
+    }
+    let content = std::fs::read_to_string(path).ok()?;
+    let settings: Value = serde_json::from_str(&content).ok()?;
+
+    let hooks_obj = settings.get("hooks")?.as_object()?;
+    for arr in hooks_obj.values() {
+        if let Some(entries) = arr.as_array() {
+            for rule in entries {
+                if let Some(actions) = rule.get("hooks").and_then(|h| h.as_array()) {
+                    for action in actions {
+                        if let Some(url) = action.get("url").and_then(|u| u.as_str()) {
+                            if let Some(rest) = url.strip_prefix("http://localhost:") {
+                                if let Some(port_str) = rest.strip_suffix("/hooks") {
+                                    if let Ok(port) = port_str.parse::<u16>() {
+                                        return Some(port);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Read, merge, and write settings.json. Returns Ok(true) if changes were written.
@@ -90,8 +151,15 @@ pub fn update_hook_port(old_port: u16, new_port: u16) -> Result<(), String> {
     if let Some(hooks) = settings.get_mut("hooks").and_then(|h| h.as_object_mut()) {
         for arr in hooks.values_mut() {
             if let Some(entries) = arr.as_array_mut() {
-                entries.retain(|e| {
-                    e.get("url").and_then(|u| u.as_str()) != Some(old_url.as_str())
+                entries.retain(|rule| {
+                    // Remove rules whose nested hooks array contains our old URL
+                    !rule.get("hooks")
+                        .and_then(|h| h.as_array())
+                        .map_or(false, |actions| {
+                            actions.iter().any(|a| {
+                                a.get("url").and_then(|u| u.as_str()) == Some(old_url.as_str())
+                            })
+                        })
                 });
             }
         }
@@ -114,15 +182,21 @@ mod tests {
         let mut settings = json!({});
         merge_hooks(&mut settings, 9876);
         let hooks = settings["hooks"].as_object().unwrap();
+        // All 10 events registered
+        assert_eq!(hooks.len(), 10);
+        assert!(hooks.contains_key("Stop"));
         assert!(hooks.contains_key("PermissionRequest"));
-        assert!(hooks.contains_key("SessionStart"));
-        assert_eq!(hooks.len(), 7);
-        let entries = hooks["PermissionRequest"].as_array().unwrap();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(
-            entries[0]["url"].as_str().unwrap(),
-            "http://localhost:9876/hooks"
-        );
+        assert!(hooks.contains_key("Notification"));
+        // Stop has no matcher
+        let stop = hooks["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 1);
+        assert_eq!(stop[0]["hooks"][0]["url"].as_str().unwrap(), "http://localhost:9876/hooks");
+        assert!(stop[0].get("matcher").is_none());
+        // Notification has idle_prompt matcher
+        let notif = hooks["Notification"].as_array().unwrap();
+        assert_eq!(notif.len(), 1);
+        assert_eq!(notif[0]["matcher"].as_str().unwrap(), "idle_prompt");
+        assert_eq!(notif[0]["hooks"][0]["url"].as_str().unwrap(), "http://localhost:9876/hooks");
     }
 
     #[test]
@@ -130,8 +204,11 @@ mod tests {
         let mut settings = json!({});
         merge_hooks(&mut settings, 9876);
         merge_hooks(&mut settings, 9876); // second call
-        let entries = settings["hooks"]["SessionStart"].as_array().unwrap();
-        assert_eq!(entries.len(), 1); // still just one
+        // Each event still has exactly one of our entries
+        let stop = settings["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 1);
+        let notif = settings["hooks"]["Notification"].as_array().unwrap();
+        assert_eq!(notif.len(), 1);
     }
 
     #[test]
@@ -145,7 +222,9 @@ mod tests {
         let stop_entries = settings["hooks"]["Stop"].as_array().unwrap();
         assert_eq!(stop_entries.len(), 2); // original + ours
         assert_eq!(stop_entries[0]["type"].as_str().unwrap(), "command");
-        assert_eq!(stop_entries[1]["url"].as_str().unwrap(), "http://localhost:9876/hooks");
+        // Our entry has the nested hooks format
+        let our_url = stop_entries[1]["hooks"][0]["url"].as_str().unwrap();
+        assert_eq!(our_url, "http://localhost:9876/hooks");
     }
 
     #[test]

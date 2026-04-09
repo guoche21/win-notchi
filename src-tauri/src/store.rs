@@ -3,6 +3,7 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, oneshot};
 
 use crate::types::{HookDecision, PendingInfo, SessionState, SessionStatus};
+use crate::window_manager::detect_terminal_type;
 
 /// A pending blocking hook waiting for user response.
 pub struct PendingAction {
@@ -11,9 +12,11 @@ pub struct PendingAction {
 }
 
 /// Central session state, shared between HTTP server, discovery, and commands.
+/// Sessions are keyed by PID (not session_id) because PID is the stable OS-level identifier.
+/// Session ID can change during resume operations, but PID remains constant.
 pub struct SessionStore {
-    pub sessions: HashMap<String, SessionState>,
-    pub pending: HashMap<String, PendingAction>,
+    pub sessions: HashMap<u32, SessionState>,  // Key is PID, not session_id
+    pub pending: HashMap<String, PendingAction>,  // Key is session_id (for hook responses)
     pub port: u16,
 }
 
@@ -26,29 +29,47 @@ impl SessionStore {
         }
     }
 
-    /// Upsert session from discovery scan. Preserves existing status/pending if already tracked.
+    /// Upsert session from discovery scan. Uses PID as the unique key.
+    /// If session_id changed (e.g., during resume), it will be updated.
     pub fn upsert_from_file(&mut self, session_id: &str, pid: u32, cwd: &str, started_at: u64) {
         let name = cwd.split(['/', '\\'])
             .filter(|s| !s.is_empty())
             .last()
             .unwrap_or("unknown")
             .to_string();
-        let entry = self.sessions.entry(session_id.to_string()).or_insert_with(|| SessionState {
+        let terminal_type = detect_terminal_type(pid);
+
+        // Use PID as the key - this ensures the same process is tracked even if session_id changes
+        let entry = self.sessions.entry(pid).or_insert_with(|| SessionState {
             session_id: session_id.to_string(),
             pid,
             cwd: cwd.to_string(),
             name: name.clone(),
+            tab_title: None,
+            terminal_type,
             status: SessionStatus::Idle,
             current_tool: None,
             elapsed_secs: 0,
             started_at,
             pending: None,
         });
+
         // Update fields that may have changed
-        entry.pid = pid;
+        entry.session_id = session_id.to_string();  // Session ID may change during resume
         entry.cwd = cwd.to_string();
         entry.name = name;
         entry.started_at = started_at;
+        // Note: tab_title and terminal_type are NOT updated here - they're set once
+    }
+
+    /// Get a session by its session_id (for hook event handling).
+    pub fn get_by_session_id(&self, session_id: &str) -> Option<&SessionState> {
+        self.sessions.values().find(|s| s.session_id == session_id)
+    }
+
+    /// Get a mutable session by its session_id.
+    pub fn get_by_session_id_mut(&mut self, session_id: &str) -> Option<&mut SessionState> {
+        self.sessions.values_mut().find(|s| s.session_id == session_id)
     }
 
     /// Update elapsed time for all running sessions.
@@ -58,16 +79,16 @@ impl SessionStore {
         }
     }
 
-    /// Remove sessions not in the given set of pids.
+    /// Remove sessions whose PID is not in the given set.
     pub fn prune_by_pids(&mut self, alive_pids: &[u32]) {
-        self.sessions.retain(|_, s| alive_pids.contains(&s.pid));
-        // Collect surviving session IDs first to avoid borrow conflict
-        let surviving: std::collections::HashSet<String> =
-            self.sessions.keys().cloned().collect();
-        self.pending.retain(|id, _| surviving.contains(id));
+        self.sessions.retain(|pid, _| alive_pids.contains(pid));
+        // Also clean up pending actions for removed sessions
+        let surviving_session_ids: std::collections::HashSet<String> =
+            self.sessions.values().map(|s| s.session_id.clone()).collect();
+        self.pending.retain(|id, _| surviving_session_ids.contains(id));
     }
 
-    /// Snapshot all sessions for sending to frontend (no pending actions, those are in self.pending).
+    /// Snapshot all sessions for sending to frontend.
     pub fn snapshot(&self) -> Vec<SessionState> {
         self.sessions.values().cloned().collect()
     }
@@ -87,19 +108,47 @@ mod tests {
     fn upsert_creates_new_session() {
         let mut store = SessionStore::new();
         store.upsert_from_file("s1", 100, r"C:\proj\my-app", 1706000000000);
-        assert!(store.sessions.contains_key("s1"));
-        let s = &store.sessions["s1"];
+        assert!(store.sessions.contains_key(&100));  // Key is PID
+        let s = &store.sessions[&100];
         assert_eq!(s.name, "my-app");
         assert_eq!(s.status, SessionStatus::Idle);
+        assert_eq!(s.session_id, "s1");
     }
 
     #[test]
     fn upsert_preserves_status_on_second_call() {
         let mut store = SessionStore::new();
         store.upsert_from_file("s1", 100, r"C:\proj\my-app", 1706000000000);
-        store.sessions.get_mut("s1").unwrap().status = SessionStatus::Running;
+        store.sessions.get_mut(&100).unwrap().status = SessionStatus::Running;
         store.upsert_from_file("s1", 100, r"C:\proj\my-app", 1706000000000);
-        assert_eq!(store.sessions["s1"].status, SessionStatus::Running);
+        assert_eq!(store.sessions[&100].status, SessionStatus::Running);
+    }
+
+    #[test]
+    fn upsert_updates_session_id_when_changed() {
+        let mut store = SessionStore::new();
+        // First: session with id "old-id" and pid 100
+        store.upsert_from_file("old-id", 100, r"C:\proj\my-app", 1706000000000);
+        assert_eq!(store.sessions[&100].session_id, "old-id");
+
+        // Then: same pid but new session_id (happens during resume)
+        store.upsert_from_file("new-id", 100, r"C:\proj\my-app", 1706000000000);
+        assert_eq!(store.sessions[&100].session_id, "new-id");
+        // Should still be only 1 session
+        assert_eq!(store.sessions.len(), 1);
+    }
+
+    #[test]
+    fn get_by_session_id_works() {
+        let mut store = SessionStore::new();
+        store.upsert_from_file("abc-123", 100, r"C:\proj\a", 0);
+        store.upsert_from_file("def-456", 200, r"C:\proj\b", 0);
+
+        let s = store.get_by_session_id("abc-123");
+        assert!(s.is_some());
+        assert_eq!(s.unwrap().pid, 100);
+
+        assert!(store.get_by_session_id("non-existent").is_none());
     }
 
     #[test]
@@ -108,8 +157,8 @@ mod tests {
         store.upsert_from_file("s1", 100, r"C:\proj\a", 0);
         store.upsert_from_file("s2", 200, r"C:\proj\b", 0);
         store.prune_by_pids(&[100]);
-        assert!(store.sessions.contains_key("s1"));
-        assert!(!store.sessions.contains_key("s2"));
+        assert!(store.sessions.contains_key(&100));
+        assert!(!store.sessions.contains_key(&200));
     }
 
     #[test]

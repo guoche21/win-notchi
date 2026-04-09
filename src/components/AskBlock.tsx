@@ -2,25 +2,22 @@ import type { PendingInfo } from '../types';
 
 interface AskBlockProps {
   pending: PendingInfo;
-  onAnswer: (answer: string) => void;
 }
 
-export function AskBlock({ pending, onAnswer }: AskBlockProps) {
+export function AskBlock({ pending }: AskBlockProps) {
   return (
     <div className="ask-block">
       {pending.question && (
         <div className="ask-question">{pending.question}</div>
       )}
-      <div className="ask-options">
-        {pending.options.map((opt, i) => (
-          <button key={i} className="ask-option" onClick={() => onAnswer(opt)}>
-            {opt}
-          </button>
-        ))}
-        {pending.options.length === 0 && (
-          <button className="ask-option" onClick={() => onAnswer('ok')}>OK</button>
-        )}
-      </div>
+      {pending.options.length > 0 && (
+        <div className="ask-options-preview">
+          {pending.options.map((opt, i) => (
+            <span key={i} className="ask-option-preview">{opt}</span>
+          ))}
+        </div>
+      )}
+      <div className="ask-terminal-hint">↩ Answer in terminal</div>
     </div>
   );
 }
