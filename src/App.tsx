@@ -37,6 +37,8 @@ export default function App() {
   const [panelFadingOut, setPanelFadingOut] = useState(false);
   const [pillFadingIn, setPillFadingIn] = useState(false);
   const [pillFadingOut, setPillFadingOut] = useState(false);
+  // Controls pill content visibility - true initially, false during expand, true after collapse
+  const [pillVisible, setPillVisible] = useState(true);
 
   const [toast, setToast] = useState<string | null>(null);
   const collapseTimer = useRef<number | null>(null);
@@ -73,8 +75,9 @@ export default function App() {
     setExpanded(true);
     setContainerH(h);
 
-    // Phase 1: Start pill fading out immediately
+    // Phase 1: Start pill fading out immediately, hide when done
     setPillFadingOut(true);
+    setPillVisible(false);
 
     // Set window shape to expanded
     invoke('set_window_shape', { expanded: true, height: h + WINDOW_H_PAD }).catch(console.error);
@@ -119,19 +122,20 @@ export default function App() {
         setContainerH(PILL_H);
         setExpanded(false);
 
-        // Phase 3: After container fully collapsed (350ms), fade in pill
-        // Symmetric with expand: content appears after container transition completes
+        // Phase 3: When container almost collapsed (~280ms of 350ms), fade in pill
+        // This mirrors expand: container grows first, then content appears
         resizeTimer.current = window.setTimeout(() => {
           resizeTimer.current = null;
+          setPillVisible(true);
           setPillFadingIn(true);
 
-          // Final cleanup after pill fade-in completes (150ms)
+          // Final cleanup after pill fade-in completes
           window.setTimeout(() => {
             setPillFadingIn(false);
             invoke('set_window_shape', { expanded: false, height: PILL_H }).catch(console.error);
             resizeWindow(PANEL_W, PILL_H).catch(console.error);
-          }, 150);
-        }, 350); // Container collapse transition complete
+          }, 200);
+        }, 280); // 80% of 350ms collapse transition
       }, CONTENT_FADE_MS);
     }, 150);
   }, [sessions, resizeWindow]);
@@ -203,7 +207,7 @@ export default function App() {
               highlightSessionId={justFinishedId}
             />
           </div>
-          <div className={`content-view pill-view${pillFadingIn ? ' entering' : ''}${pillFadingOut ? ' exiting' : ''}${showPanel ? ' hidden' : ''}`}
+          <div className={`content-view pill-view${pillFadingIn ? ' entering' : ''}${pillFadingOut ? ' exiting' : ''}${showPanel || !pillVisible ? ' hidden' : ''}`}
                style={{ position: showPanel ? 'absolute' : 'relative', width: '280px' }}>
             <Pill sessions={sessions} onExpand={expand} />
           </div>

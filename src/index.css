@@ -82,9 +82,10 @@ html, body, #root {
   animation: slide-down-out 150ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
-/* T+320ms: Container almost fully collapsed, pill fades in quickly */
+/* T+280ms: Container nearly collapsed, pill fades in quickly */
+/* Matches expand sequence: content appears after container transition */
 .pill-view.entering {
-  animation: pill-late-enter 150ms cubic-bezier(0, 0, 0.2, 1) forwards;
+  animation: pill-late-enter 200ms cubic-bezier(0, 0, 0.2, 1) forwards;
 }
 
 @keyframes pill-late-enter {
