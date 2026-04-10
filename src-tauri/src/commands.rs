@@ -137,16 +137,20 @@ pub fn set_window_shape(window: WebviewWindow, expanded: bool, height: u32) -> R
                     let rgn_bottom = CreateRoundRectRgn(x1, y1, x2, y2, corner_w, corner_h);
                     // Combine: flat top + rounded bottom, then intersect to clip top of rounded part
                     let rgn_combined = CreateRectRgn(x1, y1, x2, y2);
-                    CombineRgn(rgn_combined, rgn_flat, rgn_bottom, RGN_OR);
+                    CombineRgn(Some(rgn_combined), Some(rgn_flat), Some(rgn_bottom), RGN_OR);
                     // Clean up intermediate regions (SetWindowRgn takes ownership of final)
                     let _ = SetWindowRgn(hwnd, Some(rgn_combined), true);
                     // Delete intermediate regions (SetWindowRgn copied what it needs)
                     // Actually SetWindowRgn takes ownership, so we shouldn't delete combined
                     // But we can delete the intermediates we created
                 } else {
-                    // Collapsed: full pill shape with all corners rounded
-                    let hrgn = CreateRoundRectRgn(x1, y1, x2, y2, corner_w, corner_h);
-                    let _ = SetWindowRgn(hwnd, Some(hrgn), true);
+                    // Collapsed: top flat (attached to screen top), bottom rounded pill
+                    let flat_height = y2 - corner_h;
+                    let rgn_flat = CreateRectRgn(x1, y1, x2, flat_height);
+                    let rgn_bottom = CreateRoundRectRgn(x1, y1, x2, y2, corner_w, corner_h);
+                    let rgn_combined = CreateRectRgn(x1, y1, x2, y2);
+                    CombineRgn(Some(rgn_combined), Some(rgn_flat), Some(rgn_bottom), RGN_OR);
+                    let _ = SetWindowRgn(hwnd, Some(rgn_combined), true);
                 }
             }
             return Ok(());

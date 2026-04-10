@@ -114,7 +114,7 @@ fn setup_window(window: &WebviewWindow) {
 #[cfg(target_os = "windows")]
 fn set_initial_window_shape(window: &WebviewWindow) -> Result<(), String> {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+    use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, CreateRoundRectRgn, SetWindowRgn, RGN_OR};
 
     let scale = window.scale_factor().unwrap_or(1.0);
 
@@ -131,9 +131,13 @@ fn set_initial_window_shape(window: &WebviewWindow) -> Result<(), String> {
     if let Ok(hwnd) = window.hwnd() {
         let hwnd = HWND(hwnd.0 as _);
         unsafe {
-            // Collapsed pill: full rounded corners (it's floating, not attached to top)
-            let hrgn = CreateRoundRectRgn(x1, y1, x2, y2, corner, corner);
-            let _ = SetWindowRgn(hwnd, Some(hrgn), true);
+            // Collapsed pill: top flat (attached to screen top), bottom rounded
+            let flat_height = y2 - corner; // 52 - 26 = 26 (half height)
+            let rgn_flat = CreateRectRgn(x1, y1, x2, flat_height);
+            let rgn_bottom = CreateRoundRectRgn(x1, y1, x2, y2, corner, corner);
+            let rgn_combined = CreateRectRgn(x1, y1, x2, y2);
+            CombineRgn(Some(rgn_combined), Some(rgn_flat), Some(rgn_bottom), RGN_OR);
+            let _ = SetWindowRgn(hwnd, Some(rgn_combined), true);
         }
     }
     Ok(())
