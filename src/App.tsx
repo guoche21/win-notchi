@@ -6,7 +6,6 @@ import { Pill } from './components/Pill';
 import { SessionPanel } from './components/SessionPanel';
 import { useSessions } from './hooks/useSessions';
 
-const PILL_W = 280;  // must match .pill { width } in CSS
 const PILL_H = 52;
 const PANEL_W = 580;
 const ROW_H = 76;
@@ -14,7 +13,6 @@ const APPROVE_H = 160;
 const ASK_H = 170;
 
 const CONTENT_FADE_MS = 150;   // content opacity transition — must match CSS
-const COLLAPSE_WIDTH_MS = 350; // .content-container collapse width transition
 // Extra padding so the window is always big enough; avoids resize-on-expand flicker
 const WINDOW_H_PAD = 40;
 
@@ -34,7 +32,11 @@ export default function App() {
   const [expanded, setExpanded] = useState(false);
   const [containerH, setContainerH] = useState(PILL_H);
   const [showPanel, setShowPanel] = useState(false);
-  const [fading, setFading] = useState(false);
+  // Separate fade states for expand and collapse with different timing
+  const [panelFadingIn, setPanelFadingIn] = useState(false);
+  const [panelFadingOut, setPanelFadingOut] = useState(false);
+  const [pillFadingIn, setPillFadingIn] = useState(false);
+  const [pillFadingOut, setPillFadingOut] = useState(false);
 
   const [toast, setToast] = useState<string | null>(null);
   const collapseTimer = useRef<number | null>(null);
@@ -58,33 +60,42 @@ export default function App() {
     if (autoCollapseTimer.current) { clearTimeout(autoCollapseTimer.current); autoCollapseTimer.current = null; }
   };
 
-  // Bug fix 1: don't resize window on expand — keep it at PANEL_W always while expanded.
-  // Window is only shrunk back on collapse, avoiding the one-frame "pill shifted right" flicker.
+  // Expand: Container grows first (spring), then panel content fades in
+  // Timeline: T+0 container expand starts -> T+200ms panel fades in
   const expand = useCallback(() => {
     clearAllTimers();
-    // Clear auto-collapse timer when user manually expands (hover)
     if (autoCollapseTimer.current) {
       clearTimeout(autoCollapseTimer.current);
       autoCollapseTimer.current = null;
     }
     const h = calcPanelHeight(sessions);
-    // Resize window to panel size before CSS animation starts so there's always enough room.
-    // We do NOT shrink the window during collapse until content has fully faded out.
     resizeWindow(PANEL_W, h + WINDOW_H_PAD).catch(console.error);
     setExpanded(true);
     setContainerH(h);
-    setFading(true);
 
-    // Set window shape to expanded (full width, no click-through)
+    // Phase 1: Start pill fading out immediately
+    setPillFadingOut(true);
+
+    // Set window shape to expanded
     invoke('set_window_shape', { expanded: true, height: h + WINDOW_H_PAD }).catch(console.error);
 
+    // Phase 2: After pill fades, show panel and fade it in
     fadeTimer.current = window.setTimeout(() => {
       fadeTimer.current = null;
       setShowPanel(true);
-      setFading(false);
+      setPillFadingOut(false);
+      setPanelFadingIn(true);
+
+      // Clear panel fade-in animation flag after animation completes
+      resizeTimer.current = window.setTimeout(() => {
+        resizeTimer.current = null;
+        setPanelFadingIn(false);
+      }, 300);
     }, CONTENT_FADE_MS);
   }, [sessions, resizeWindow]);
 
+  // Collapse (Reverse of expand): Panel fades out first, then container shrinks
+  // Timeline: T+0 panel fade out starts -> T+200ms container shrink starts -> T+550ms done
   const scheduleCollapse = useCallback(() => {
     const hasPending = sessions.some(
       s => s.status === 'WaitingApprove' || s.status === 'WaitingAsk'
@@ -93,26 +104,31 @@ export default function App() {
 
     collapseTimer.current = window.setTimeout(() => {
       collapseTimer.current = null;
-      setExpanded(false);
-      setContainerH(PILL_H);
       // Clear the "just finished" hint when user leaves the panel
       setJustFinishedId(null);
 
-      const fadeDelay = COLLAPSE_WIDTH_MS - CONTENT_FADE_MS;
+      // Phase 1: Panel content fades out
+      setPanelFadingOut(true);
+
+      // Phase 2: After panel fades, switch to pill and start container shrinking
       fadeTimer.current = window.setTimeout(() => {
         fadeTimer.current = null;
-        setFading(true);
+        setShowPanel(false);
+        setPanelFadingOut(false);
+        setExpanded(false);
+        setContainerH(PILL_H);
 
+        // Set window shape to collapsed
+        invoke('set_window_shape', { expanded: false, height: PILL_H }).catch(console.error);
+        resizeWindow(PANEL_W, PILL_H).catch(console.error);
+
+        // Phase 3: Pill content fades in
+        setPillFadingIn(true);
         resizeTimer.current = window.setTimeout(() => {
           resizeTimer.current = null;
-          setShowPanel(false);
-          setFading(false);
-          // Keep window at PANEL_W — CSS handles the visual shrink
-          resizeWindow(PANEL_W, PILL_H).catch(console.error);
-          // Set window shape to collapsed (pill shape, sides click-through)
-          invoke('set_window_shape', { expanded: false, height: PILL_H }).catch(console.error);
-        }, CONTENT_FADE_MS);
-      }, fadeDelay);
+          setPillFadingIn(false);
+        }, 300);
+      }, CONTENT_FADE_MS);
     }, 150);
   }, [sessions, resizeWindow]);
 
@@ -171,7 +187,7 @@ export default function App() {
         onMouseLeave={scheduleCollapse}
       >
         <div className="content-inner">
-          <div className={`content-view panel-view${!showPanel || fading ? ' fading' : ''}`}
+          <div className={`content-view panel-view${panelFadingIn ? ' entering' : ''}${panelFadingOut ? ' exiting' : ''}${!showPanel ? ' hidden' : ''}`}
                style={{ position: showPanel ? 'relative' : 'absolute', width: '100%' }}>
             <SessionPanel
               sessions={sessions}
@@ -180,7 +196,7 @@ export default function App() {
               highlightSessionId={justFinishedId}
             />
           </div>
-          <div className={`content-view pill-view${showPanel || fading ? ' fading' : ''}`}
+          <div className={`content-view pill-view${pillFadingIn ? ' entering' : ''}${pillFadingOut ? ' exiting' : ''}${showPanel ? ' hidden' : ''}`}
                style={{ position: showPanel ? 'absolute' : 'relative', width: '280px' }}>
             <Pill sessions={sessions} onExpand={expand} />
           </div>

@@ -22,7 +22,7 @@ html, body, #root {
   border: 1px solid rgba(100, 200, 255, 0.2);
   border-top: none;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  /* collapse: smooth ease-out; border-radius transitions to pill shape */
+  /* collapse: smooth ease-out, matches content exit timing */
   transition: width 350ms cubic-bezier(0.4, 0, 0.2, 1),
               height 350ms cubic-bezier(0.4, 0, 0.2, 1),
               border-radius 200ms ease;
@@ -31,9 +31,9 @@ html, body, #root {
   width: 580px;
   border-radius: 0 0 16px 16px;
   border-color: rgba(100, 200, 255, 0.15);
-  /* expand: spring with overshoot ~550ms, Dynamic Island pop-open feel */
-  transition: width 550ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              height 550ms cubic-bezier(0.34, 1.56, 0.64, 1),
+  /* expand: smooth ease-out, no spring */
+  transition: width 350ms cubic-bezier(0, 0, 0.2, 1),
+              height 350ms cubic-bezier(0, 0, 0.2, 1),
               border-radius 200ms ease;
 }
 
@@ -45,34 +45,89 @@ html, body, #root {
   position: relative;
 }
 
-/* Content animation - unified spring effect for both directions */
+/* Content animation - bidirectional with matching easing
+   Expand sequence: pill exits -> panel enters
+   Collapse sequence: panel exits -> pill enters
+*/
 .content-view {
   width: 100%;
-  transition: opacity 200ms ease,
-              transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-/* Fading out - slide up and fade */
-.content-view.fading {
-  opacity: 0;
-  transform: translateY(-10px) scale(0.98);
-}
-
-/* Entering - spring up from below with scale */
-.content-view:not(.fading) {
   opacity: 1;
-  transform: translateY(0) scale(1);
-  animation: content-enter 350ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transform: translateY(0);
+  transition: none;
 }
 
-@keyframes content-enter {
+/* Hidden state - offscreen and invisible */
+.content-view.hidden {
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+/* ===== EXPAND SEQUENCE ===== */
+/* T+0: Pill starts exiting - slides UP and fades */
+.pill-view.exiting {
+  animation: slide-up-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+/* T+200ms: Panel starts entering - slides UP from below */
+.panel-view.entering {
+  animation: slide-up-in 300ms cubic-bezier(0, 0, 0.2, 1) forwards;
+}
+
+/* ===== COLLAPSE SEQUENCE (Reverse) ===== */
+/* T+0: Panel starts exiting - slides DOWN and fades */
+.panel-view.exiting {
+  animation: slide-down-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+/* T+200ms: Pill starts entering - slides DOWN from above */
+.pill-view.entering {
+  animation: slide-down-in 300ms cubic-bezier(0, 0, 0.2, 1) forwards;
+}
+
+/* Exit animations - quick and decisive */
+@keyframes slide-up-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+}
+
+@keyframes slide-down-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+/* Enter animations - smooth arrival */
+@keyframes slide-up-in {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.96);
+    transform: translateY(16px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
+  }
+}
+
+@keyframes slide-down-in {
+  from {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
