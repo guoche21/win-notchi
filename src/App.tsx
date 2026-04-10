@@ -105,39 +105,34 @@ export default function App() {
     );
     if (hasPending) return;
 
+    // Phase 1: Panel content fades out immediately (no delay)
+    setJustFinishedId(null);
+    setPanelFadingOut(true);
+
+    // Phase 2: After panel fades (150ms), start container shrinking
     collapseTimer.current = window.setTimeout(() => {
       collapseTimer.current = null;
-      // Clear the "just finished" hint when user leaves the panel
-      setJustFinishedId(null);
+      setShowPanel(false);
+      setPanelFadingOut(false);
+      // Start container collapse animation (CSS handles width/height transition)
+      setContainerH(PILL_H);
+      setExpanded(false);
 
-      // Phase 1: Panel content fades out
-      setPanelFadingOut(true);
+      // Phase 3: When container almost collapsed (~280ms of 350ms), fade in pill
+      // This mirrors expand: container grows first, then content appears
+      resizeTimer.current = window.setTimeout(() => {
+        resizeTimer.current = null;
+        setPillVisible(true);
+        setPillFadingIn(true);
 
-      // Phase 2: After panel fades, start container shrinking (pill not visible yet)
-      fadeTimer.current = window.setTimeout(() => {
-        fadeTimer.current = null;
-        setShowPanel(false);
-        setPanelFadingOut(false);
-        // Start container collapse animation (CSS handles width/height transition)
-        setContainerH(PILL_H);
-        setExpanded(false);
-
-        // Phase 3: When container almost collapsed (~280ms of 350ms), fade in pill
-        // This mirrors expand: container grows first, then content appears
-        resizeTimer.current = window.setTimeout(() => {
-          resizeTimer.current = null;
-          setPillVisible(true);
-          setPillFadingIn(true);
-
-          // Final cleanup after pill fade-in completes
-          window.setTimeout(() => {
-            setPillFadingIn(false);
-            invoke('set_window_shape', { expanded: false, height: PILL_H }).catch(console.error);
-            resizeWindow(PANEL_W, PILL_H).catch(console.error);
-          }, 200);
-        }, 280); // 80% of 350ms collapse transition
-      }, CONTENT_FADE_MS);
-    }, 150);
+        // Final cleanup after pill fade-in completes
+        window.setTimeout(() => {
+          setPillFadingIn(false);
+          invoke('set_window_shape', { expanded: false, height: PILL_H }).catch(console.error);
+          resizeWindow(PANEL_W, PILL_H).catch(console.error);
+        }, 200);
+      }, 280); // 80% of 350ms collapse transition
+    }, CONTENT_FADE_MS);
   }, [sessions, resizeWindow]);
 
   // Bug fix 2: keep panel height in sync with sessions while expanded
