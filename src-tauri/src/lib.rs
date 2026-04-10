@@ -131,6 +131,8 @@ fn set_initial_window_shape(window: &WebviewWindow) -> Result<(), String> {
     if let Ok(hwnd) = window.hwnd() {
         let hwnd = HWND(hwnd.0 as _);
         unsafe {
+            // Ensure window flags are set correctly before applying shape
+            commands::ensure_window_flags(hwnd);
             // Collapsed pill: top flat (attached to screen top), bottom rounded
             let flat_height = y2 - corner; // 52 - 26 = 26 (half height)
             let rgn_flat = CreateRectRgn(x1, y1, x2, flat_height);
@@ -198,15 +200,19 @@ fn set_window_flags(window: &WebviewWindow) {
     if let Ok(hwnd) = window.hwnd() {
         let hwnd = HWND(hwnd.0 as _);
         unsafe {
+            // Remove title bar and border styles to ensure frameless appearance
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+            let new_style = style & !(WS_CAPTION.0 | WS_THICKFRAME.0 | WS_SYSMENU.0 | WS_MAXIMIZEBOX.0 | WS_MINIMIZEBOX.0);
+            SetWindowLongPtrW(hwnd, GWL_STYLE, new_style as isize);
+
             // Non-activating tool window (no taskbar entry)
-            let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            SetWindowLongPtrW(
-                hwnd,
-                GWL_EXSTYLE,
-                ex_style
-                    | WS_EX_NOACTIVATE.0 as isize
-                    | WS_EX_TOOLWINDOW.0 as isize,
-            );
+            let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+            let new_ex_style = ex_style
+                | WS_EX_NOACTIVATE.0
+                | WS_EX_TOOLWINDOW.0
+                | WS_EX_LAYERED.0;  // Layered window for transparency
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex_style as isize);
         }
     }
 }
+

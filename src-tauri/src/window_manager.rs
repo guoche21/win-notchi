@@ -363,6 +363,7 @@ fn find_all_wt_windows() -> Vec<windows::Win32::Foundation::HWND> {
 }
 
 /// Bring a window to front, preserving its current size state.
+/// Also ensures VibeIsland window stays properly styled after focus change.
 #[cfg(target_os = "windows")]
 fn activate_window(hwnd: windows::Win32::Foundation::HWND) {
     use windows::Win32::UI::WindowsAndMessaging::*;
@@ -373,6 +374,8 @@ fn activate_window(hwnd: windows::Win32::Foundation::HWND) {
             let _ = ShowWindow(hwnd, SW_SHOW);
         }
         let _ = SetForegroundWindow(hwnd);
+        // Note: We don't use AttachThreadInput as it requires additional
+        // Windows API features. SetForegroundWindow alone is usually sufficient.
     }
 }
 

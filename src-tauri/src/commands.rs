@@ -65,6 +65,8 @@ pub fn resize_window(window: WebviewWindow, _width: u32, height: u32) -> Result<
         if let Ok(hwnd) = window.hwnd() {
             let hwnd = HWND(hwnd.0 as _);
             unsafe {
+                // Reapply window flags to prevent title bar from appearing
+                ensure_window_flags(hwnd);
                 let _ = SetWindowPos(
                     hwnd,
                     None,
@@ -86,6 +88,26 @@ pub fn resize_window(window: WebviewWindow, _width: u32, height: u32) -> Result<
 #[tauri::command]
 pub async fn get_sessions(store: State<'_, SharedStore>) -> Result<Vec<SessionState>, String> {
     Ok(store.lock().await.snapshot())
+}
+
+/// Reapply window flags to ensure frameless appearance (no title bar)
+#[cfg(target_os = "windows")]
+pub fn ensure_window_flags(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    unsafe {
+        // Remove title bar and border styles
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        let new_style = style & !(WS_CAPTION.0 | WS_THICKFRAME.0 | WS_SYSMENU.0 | WS_MAXIMIZEBOX.0 | WS_MINIMIZEBOX.0);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, new_style as isize);
+
+        // Ensure tool window and layered styles
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let new_ex_style = ex_style
+            | WS_EX_NOACTIVATE.0
+            | WS_EX_TOOLWINDOW.0
+            | WS_EX_LAYERED.0;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex_style as isize);
+    }
 }
 
 /// Set window shape using SetWindowRgn for click-through transparent areas.
@@ -130,6 +152,9 @@ pub fn set_window_shape(window: WebviewWindow, expanded: bool, height: u32) -> R
         if let Ok(hwnd) = window.hwnd() {
             let hwnd = HWND(hwnd.0 as _);
             unsafe {
+                // Reapply window flags to ensure no title bar appears
+                ensure_window_flags(hwnd);
+
                 if expanded {
                     // Expanded: top flat (0,0 to 580,height-16), bottom rounded
                     let flat_height = y2 - corner_h; // height - corner radius
