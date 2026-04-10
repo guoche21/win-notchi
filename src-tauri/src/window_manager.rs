@@ -292,7 +292,8 @@ unsafe fn dump_all_children(
     }
 }
 
-/// Find VS Code window by class name.
+/// Find VS Code/Cursor window by class name and window title.
+/// VS Code uses "Chrome_WidgetWin" class but can be distinguished by window title.
 #[cfg(target_os = "windows")]
 fn find_vscode_window() -> Option<windows::Win32::Foundation::HWND> {
     use windows::Win32::Foundation::{HWND, LPARAM};
@@ -310,12 +311,44 @@ fn find_vscode_window() -> Option<windows::Win32::Foundation::HWND> {
         }
 
         let mut buf = [0u16; 256];
+
+        // Check class name - VS Code uses Chrome_WidgetWin
         let len = GetClassNameW(hwnd, &mut buf);
         if len > 0 {
             let class = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
             if class.contains("chrome_widgetwin") {
-                ctx.result = Some(hwnd);
-                return windows::core::BOOL(0);
+                // Found a Chrome-based window, check title to distinguish from browser
+                let title_len = GetWindowTextW(hwnd, &mut buf);
+                let title = if title_len > 0 {
+                    String::from_utf16_lossy(&buf[..title_len as usize])
+                } else {
+                    "(no title)".to_string()
+                };
+
+                eprintln!("[find-vscode] Checking window: hwnd={:?}, class='{}', title='{}'", hwnd, class, title);
+
+                // VS Code/Cursor windows typically contain file paths, folder names, or "Code"
+                // Browser windows typically contain browser names like Chrome, Edge, etc.
+                let title_lower = title.to_lowercase();
+
+                // Check for browser indicators (more comprehensive list)
+                let is_browser = title_lower.contains("chrome")
+                    || title_lower.contains("edge")
+                    || title_lower.contains("firefox")
+                    || title_lower.contains("opera")
+                    || title_lower.contains("brave")
+                    || title_lower.contains("vivaldi")
+                    || title_lower.contains("- 用户")  // Chinese "- User" commonly in Edge
+                    || title_lower.contains("和另外")  // Chinese "and X other pages"
+                    || title_lower.contains("个页面"); // Chinese "pages"
+
+                if is_browser {
+                    eprintln!("[find-vscode] Skipping browser window: '{}'", title);
+                } else {
+                    eprintln!("[find-vscode] MATCH! Found VS Code window: {:?}", hwnd);
+                    ctx.result = Some(hwnd);
+                    return windows::core::BOOL(0);
+                }
             }
         }
         windows::core::BOOL(1)
@@ -325,6 +358,11 @@ fn find_vscode_window() -> Option<windows::Win32::Foundation::HWND> {
     unsafe {
         let _ = EnumWindows(Some(callback), LPARAM(&mut ctx as *mut _ as isize));
     }
+
+    if ctx.result.is_none() {
+        eprintln!("[find-vscode] No VS Code window found");
+    }
+
     ctx.result
 }
 
@@ -368,14 +406,34 @@ fn find_all_wt_windows() -> Vec<windows::Win32::Foundation::HWND> {
 fn activate_window(hwnd: windows::Win32::Foundation::HWND) {
     use windows::Win32::UI::WindowsAndMessaging::*;
     unsafe {
-        if IsIconic(hwnd).as_bool() {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
+        eprintln!("[activate-window] Activating hwnd: {:?}", hwnd);
+
+        let is_minimized = IsIconic(hwnd).as_bool();
+        eprintln!("[activate-window] Is minimized: {}", is_minimized);
+
+        let show_result = if is_minimized {
+            ShowWindow(hwnd, SW_RESTORE)
         } else {
-            let _ = ShowWindow(hwnd, SW_SHOW);
+            ShowWindow(hwnd, SW_SHOW)
+        };
+        eprintln!("[activate-window] ShowWindow result: {:?}", show_result);
+
+        // Get current foreground window for debugging
+        let fg_window = GetForegroundWindow();
+        eprintln!("[activate-window] Current foreground window: {:?}", fg_window);
+
+        let fg_result = SetForegroundWindow(hwnd);
+        eprintln!("[activate-window] SetForegroundWindow result: {:?}", fg_result);
+
+        // Check if it worked
+        let new_fg_window = GetForegroundWindow();
+        eprintln!("[activate-window] New foreground window: {:?}", new_fg_window);
+
+        if new_fg_window == hwnd {
+            eprintln!("[activate-window] SUCCESS: Window is now foreground");
+        } else {
+            eprintln!("[activate-window] WARNING: Window is NOT foreground (expected {:?}, got {:?})", hwnd, new_fg_window);
         }
-        let _ = SetForegroundWindow(hwnd);
-        // Note: We don't use AttachThreadInput as it requires additional
-        // Windows API features. SetForegroundWindow alone is usually sufficient.
     }
 }
 
@@ -383,16 +441,78 @@ fn activate_window(hwnd: windows::Win32::Foundation::HWND) {
 #[cfg(target_os = "windows")]
 pub fn detect_terminal_type(pid: u32) -> crate::types::TerminalType {
     use crate::types::TerminalType;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::Foundation::CloseHandle;
+
+    eprintln!("[detect-terminal] Starting detection for pid: {}", pid);
 
     if pid == 0 {
+        eprintln!("[detect-terminal] PID is 0, returning Other");
         return TerminalType::Other;
     }
 
-    // TODO: Implement process tree walking to detect parent terminal
-    // For now, return Other and rely on fallback behavior
-    // Full implementation would use CreateToolhelp32Snapshot to walk parent PIDs
-    // and check process names for Code.exe, cursor.exe, WindowsTerminal.exe, etc.
+    unsafe {
+        let snapshot = match CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+            Ok(handle) => handle,
+            Err(e) => {
+                eprintln!("[detect-terminal] Failed to create snapshot: {:?}", e);
+                return TerminalType::Other;
+            }
+        };
 
+        // Build parent -> process mapping
+        let mut parent_map: std::collections::HashMap<u32, (u32, String)> = std::collections::HashMap::new();
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+
+        if Process32FirstW(snapshot, &mut entry).is_ok() {
+            loop {
+                let process_name = String::from_utf16_lossy(&entry.szExeFile)
+                    .trim_end_matches('\0')
+                    .to_lowercase();
+                parent_map.insert(entry.th32ProcessID, (entry.th32ParentProcessID, process_name));
+
+                if Process32NextW(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+
+        let _ = CloseHandle(snapshot);
+
+        eprintln!("[detect-terminal] Built process map with {} entries", parent_map.len());
+
+        // Walk up the process tree to find terminal
+        let mut current_pid = pid;
+        let mut depth = 0;
+        while depth < 10 {
+            if let Some((parent_pid, process_name)) = parent_map.get(&current_pid) {
+                eprintln!("[detect-terminal] Depth {}: pid={}, name='{}', parent={}", depth, current_pid, process_name, parent_pid);
+                let name = process_name.trim();
+                if name.contains("code.exe") {
+                    eprintln!("[detect-terminal] Found VSCode!");
+                    return TerminalType::VSCode;
+                } else if name.contains("cursor.exe") {
+                    eprintln!("[detect-terminal] Found Cursor!");
+                    return TerminalType::Cursor;
+                } else if name.contains("windowsterminal.exe") || name.contains("wt.exe") {
+                    eprintln!("[detect-terminal] Found WindowsTerminal!");
+                    return TerminalType::WindowsTerminal;
+                }
+                current_pid = *parent_pid;
+                depth += 1;
+            } else {
+                eprintln!("[detect-terminal] No parent found for pid {} at depth {}", current_pid, depth);
+                break;
+            }
+        }
+    }
+
+    eprintln!("[detect-terminal] No terminal found, returning Other");
     TerminalType::Other
 }
 

@@ -86,8 +86,8 @@ pub fn read_session_files(sessions_dir: &std::path::Path) -> Vec<SessionFile> {
         let Ok(sf) = serde_json::from_str::<SessionFile>(&content) else { continue };
         // Include all interactive sessions from session files
         if sf.kind == "interactive" {
-            eprintln!("[discovery] read file: pid={} session_id={} cwd={} name={:?}",
-                sf.pid, sf.session_id, sf.cwd, sf.name);
+            eprintln!("[discovery] read file: pid={} session_id={} cwd={} name={:?} terminal_type={:?}",
+                sf.pid, sf.session_id, sf.cwd, sf.name, sf.terminal_type);
             result.push(sf);
         }
     }
