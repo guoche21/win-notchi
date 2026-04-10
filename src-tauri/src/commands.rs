@@ -87,3 +87,58 @@ pub fn resize_window(window: WebviewWindow, _width: u32, height: u32) -> Result<
 pub async fn get_sessions(store: State<'_, SharedStore>) -> Result<Vec<SessionState>, String> {
     Ok(store.lock().await.snapshot())
 }
+
+/// Set window shape using SetWindowRgn for click-through transparent areas.
+/// expanded=true: full 580px width panel with bottom rounded corners
+/// expanded=false: 280px centered pill shape, sides click-through
+#[tauri::command]
+pub fn set_window_shape(window: WebviewWindow, expanded: bool, height: u32) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, CreateRoundRectRgn, SetWindowRgn, RGN_OR};
+
+        let scale = window.scale_factor().unwrap_or(1.0);
+
+        // Logical coordinates (580x52 for collapsed, 580xheight for expanded)
+        let (x1, y1, x2, y2, corner_w, corner_h) = if expanded {
+            // Expanded: full width 580, bottom rounded corners (0,0,580,height, 16,16)
+            (
+                (0.0 * scale).round() as i32,
+                (0.0 * scale).round() as i32,
+                (580.0 * scale).round() as i32,
+                (height as f64 * scale).round() as i32,
+                (16.0 * scale).round() as i32,
+                (16.0 * scale).round() as i32,
+            )
+        } else {
+            // Collapsed: 280px wide pill centered in 580px window
+            // x offset = (580-280)/2 = 150
+            (
+                (150.0 * scale).round() as i32,
+                (0.0 * scale).round() as i32,
+                (430.0 * scale).round() as i32, // 150+280=430
+                (52.0 * scale).round() as i32,
+                (26.0 * scale).round() as i32,
+                (26.0 * scale).round() as i32,
+            )
+        };
+
+        eprintln!("[set_window_shape] expanded={} scale={} region=({}, {}, {}, {}) corners=({}, {})",
+            expanded, scale, x1, y1, x2, y2, corner_w, corner_h);
+
+        if let Ok(hwnd) = window.hwnd() {
+            let hwnd = HWND(hwnd.0 as _);
+            unsafe {
+                let hrgn = CreateRoundRectRgn(x1, y1, x2, y2, corner_w, corner_h);
+                // SetWindowRgn takes ownership of the region, don't delete it after
+                let result = SetWindowRgn(hwnd, Some(hrgn), true);
+                if result == 0 {
+                    return Err("SetWindowRgn failed".to_string());
+                }
+            }
+            return Ok(());
+        }
+    }
+    Ok(())
+}

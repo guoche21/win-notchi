@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { invoke } from '@tauri-apps/api/core';
 import type { SessionState } from './types';
 import { Pill } from './components/Pill';
 import { SessionPanel } from './components/SessionPanel';
@@ -74,6 +75,9 @@ export default function App() {
     setContainerH(h);
     setFading(true);
 
+    // Set window shape to expanded (full width, no click-through)
+    invoke('set_window_shape', { expanded: true, height: h + WINDOW_H_PAD }).catch(console.error);
+
     fadeTimer.current = window.setTimeout(() => {
       fadeTimer.current = null;
       setShowPanel(true);
@@ -105,6 +109,8 @@ export default function App() {
           setFading(false);
           // Keep window at PANEL_W — CSS handles the visual shrink
           resizeWindow(PANEL_W, PILL_H).catch(console.error);
+          // Set window shape to collapsed (pill shape, sides click-through)
+          invoke('set_window_shape', { expanded: false, height: PILL_H }).catch(console.error);
         }, CONTENT_FADE_MS);
       }, fadeDelay);
     }, 150);

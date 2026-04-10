@@ -22,6 +22,7 @@ pub fn run() {
             commands::jump_to_session,
             commands::resize_window,
             commands::get_sessions,
+            commands::set_window_shape,
         ])
         .setup(move |app| {
             let store = app.state::<store::SharedStore>().inner().clone();
@@ -100,9 +101,41 @@ fn setup_window(window: &WebviewWindow) {
 
     // Set always-on-top, non-activating (Windows only)
     #[cfg(target_os = "windows")]
-    set_window_flags(window);
+    {
+        set_window_flags(window);
+        // Set initial window shape to collapsed pill (sides click-through)
+        let _ = set_initial_window_shape(window);
+    }
 
     let _ = window.show();
+}
+
+/// Set initial window shape to collapsed pill shape (280px centered)
+#[cfg(target_os = "windows")]
+fn set_initial_window_shape(window: &WebviewWindow) -> Result<(), String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+
+    let scale = window.scale_factor().unwrap_or(1.0);
+
+    // Collapsed: 280px wide pill centered in 580px window
+    let x1 = (150.0 * scale).round() as i32;
+    let y1 = 0;
+    let x2 = (430.0 * scale).round() as i32; // 150+280=430
+    let y2 = (52.0 * scale).round() as i32;
+    let corner = (26.0 * scale).round() as i32;
+
+    eprintln!("[set_initial_window_shape] scale={} region=({}, {}, {}, {}) corners={}",
+        scale, x1, y1, x2, y2, corner);
+
+    if let Ok(hwnd) = window.hwnd() {
+        let hwnd = HWND(hwnd.0 as _);
+        unsafe {
+            let hrgn = CreateRoundRectRgn(x1, y1, x2, y2, corner, corner);
+            let _ = SetWindowRgn(hwnd, Some(hrgn), true);
+        }
+    }
+    Ok(())
 }
 
 fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
