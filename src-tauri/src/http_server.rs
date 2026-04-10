@@ -154,6 +154,7 @@ async fn handle_hook(
         // ── Tool finished (success) ────────────────────────────────────────────────
         "PostToolUse" => {
             let tool = payload.tool_name.as_deref().unwrap_or("");
+            let mut pending_to_resolve = None;
             let mut s = store.lock().await;
             if let Some(session) = s.get_by_session_id_mut(&session_id) {
                 session.current_tool = None;
@@ -162,8 +163,25 @@ async fn handle_hook(
                     session.pending = None;
                     session.status = SessionStatus::Running;
                 }
+                // Check if there's a pending PermissionRequest that was answered in terminal
+                if session.status == SessionStatus::WaitingApprove {
+                    session.status = SessionStatus::Running;
+                    session.pending = None;
+                    if let Some(pending) = s.pending.remove(&session_id) {
+                        if pending.info.kind == "approve" {
+                            pending_to_resolve = Some(pending);
+                        } else {
+                            // Put it back if not the right kind
+                            s.pending.insert(session_id.clone(), pending);
+                        }
+                    }
+                }
             }
             drop(s);
+            // Resolve the pending permission request if found (auto-allow since user already responded in terminal)
+            if let Some(pending) = pending_to_resolve {
+                let _ = pending.response_tx.send(HookDecision::Allow);
+            }
             emit_sessions(store, app).await;
             Ok(Json(json!({})))
         }

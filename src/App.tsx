@@ -177,6 +177,12 @@ export default function App() {
     scheduleCollapse();
   };
 
+  const handleAnswer = async (session_id: string, answer: string) => {
+    await respondToHook(session_id, answer).catch(console.error);
+    // Trigger collapse after responding
+    scheduleCollapse();
+  };
+
   const handleJump = async (session_id: string) => {
     await jumpToSession(session_id).catch((e) => showToast(`Jump failed: ${e}`));
   };
@@ -198,6 +204,7 @@ export default function App() {
             <SessionPanel
               sessions={sessions}
               onApprove={handleApprove}
+              onAnswer={handleAnswer}
               onJump={handleJump}
               highlightSessionId={justFinishedId}
             />

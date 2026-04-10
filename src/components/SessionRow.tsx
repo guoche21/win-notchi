@@ -5,6 +5,7 @@ import { AskBlock } from './AskBlock';
 interface SessionRowProps {
   session: SessionState;
   onApprove: (id: string, decision: string) => void;
+  onAnswer?: (id: string, answer: string) => void;
   onJump: (id: string) => void;
   highlight?: boolean;
 }
@@ -38,7 +39,7 @@ function formatElapsed(secs: number): string {
   return `${m}m ${s.toString().padStart(2, '0')}s`;
 }
 
-export function SessionRow({ session, onApprove, onJump, highlight }: SessionRowProps) {
+export function SessionRow({ session, onApprove, onAnswer, onJump, highlight }: SessionRowProps) {
   const { text, className } = statusLabel(session, highlight);
   const color = getStatusColor(session.status);
 
@@ -63,7 +64,10 @@ export function SessionRow({ session, onApprove, onJump, highlight }: SessionRow
       )}
 
       {session.status === 'WaitingAsk' && session.pending?.kind === 'ask' && (
-        <AskBlock pending={session.pending} />
+        <AskBlock
+          pending={session.pending}
+          onAnswer={onAnswer ? (answer) => onAnswer(session.session_id, answer) : undefined}
+        />
       )}
     </div>
   );

@@ -4,11 +4,12 @@ import { SessionRow } from './SessionRow';
 interface SessionPanelProps {
   sessions: SessionState[];
   onApprove: (id: string, decision: string) => void;
+  onAnswer?: (id: string, answer: string) => void;
   onJump: (id: string) => void;
   highlightSessionId?: string | null;
 }
 
-export function SessionPanel({ sessions, onApprove, onJump, highlightSessionId }: SessionPanelProps) {
+export function SessionPanel({ sessions, onApprove, onAnswer, onJump, highlightSessionId }: SessionPanelProps) {
   // Sort: WaitingApprove first, then WaitingAsk, then Running, then Idle
   const sorted = [...sessions].sort((a, b) => {
     const priority = { WaitingApprove: 0, WaitingAsk: 1, Running: 2, Idle: 3 };
@@ -32,6 +33,7 @@ export function SessionPanel({ sessions, onApprove, onJump, highlightSessionId }
           key={session.session_id}
           session={session}
           onApprove={onApprove}
+          onAnswer={onAnswer}
           onJump={onJump}
           highlight={highlightSessionId === session.session_id}
         />
