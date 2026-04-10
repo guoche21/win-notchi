@@ -110,24 +110,28 @@ export default function App() {
       // Phase 1: Panel content fades out
       setPanelFadingOut(true);
 
-      // Phase 2: After panel fades, switch to pill and start container shrinking
+      // Phase 2: After panel fades, start container shrinking (pill not visible yet)
       fadeTimer.current = window.setTimeout(() => {
         fadeTimer.current = null;
         setShowPanel(false);
         setPanelFadingOut(false);
-        setExpanded(false);
+        // Start container collapse animation (CSS handles width/height transition)
         setContainerH(PILL_H);
+        setExpanded(false);
 
-        // Set window shape to collapsed
-        invoke('set_window_shape', { expanded: false, height: PILL_H }).catch(console.error);
-        resizeWindow(PANEL_W, PILL_H).catch(console.error);
-
-        // Phase 3: Pill content fades in
-        setPillFadingIn(true);
+        // Phase 3: When container almost collapsed (~280ms of 350ms), fade in pill
+        // This mirrors expand: container grows first, then content appears
         resizeTimer.current = window.setTimeout(() => {
           resizeTimer.current = null;
-          setPillFadingIn(false);
-        }, 300);
+          setPillFadingIn(true);
+
+          // Final cleanup after pill fade-in completes
+          window.setTimeout(() => {
+            setPillFadingIn(false);
+            invoke('set_window_shape', { expanded: false, height: PILL_H }).catch(console.error);
+            resizeWindow(PANEL_W, PILL_H).catch(console.error);
+          }, 200);
+        }, 280); // 80% of 350ms collapse transition
       }, CONTENT_FADE_MS);
     }, 150);
   }, [sessions, resizeWindow]);
@@ -178,11 +182,14 @@ export default function App() {
     await jumpToSession(session_id).catch((e) => showToast(`Jump failed: ${e}`));
   };
 
+  // CSS variable for expanded panel height
+  const containerStyle = expanded ? { '--panel-height': `${containerH}px` } as React.CSSProperties : undefined;
+
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       <div
         className={`content-container${expanded ? ' expanded' : ''}`}
-        style={{ height: containerH }}
+        style={containerStyle}
         onMouseEnter={expand}
         onMouseLeave={scheduleCollapse}
       >

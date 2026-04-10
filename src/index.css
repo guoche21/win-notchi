@@ -16,6 +16,7 @@ html, body, #root {
   flex-direction: column;
   align-items: center;
   width: 280px;
+  height: 52px; /* collapsed height */
   overflow: hidden;
   background: rgba(10, 10, 28, 0.96);
   border-radius: 0 0 22px 22px;
@@ -29,6 +30,7 @@ html, body, #root {
 }
 .content-container.expanded {
   width: 580px;
+  height: var(--panel-height, 52px); /* dynamic via CSS variable */
   border-radius: 0 0 16px 16px;
   border-color: rgba(100, 200, 255, 0.15);
   /* expand: smooth ease-out, no spring */
@@ -77,12 +79,24 @@ html, body, #root {
 /* ===== COLLAPSE SEQUENCE (Reverse) ===== */
 /* T+0: Panel starts exiting - slides DOWN and fades */
 .panel-view.exiting {
-  animation: slide-down-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: slide-down-out 150ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
-/* T+200ms: Pill starts entering - slides DOWN from above */
+/* T+280ms: Container nearly collapsed, pill fades in quickly */
+/* Matches expand sequence: content appears after container transition */
 .pill-view.entering {
-  animation: slide-down-in 300ms cubic-bezier(0, 0, 0.2, 1) forwards;
+  animation: pill-late-enter 200ms cubic-bezier(0, 0, 0.2, 1) forwards;
+}
+
+@keyframes pill-late-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 /* Exit animations - quick and decisive */
