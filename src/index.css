@@ -42,10 +42,62 @@ html, body, #root {
   width: 100%;
   display: flex;
   justify-content: center;
-  transition: opacity 150ms ease;
+  position: relative;
 }
-.content-inner.fading {
+
+/* Content animation - smooth crossfade with slide */
+.content-view {
+  width: 100%;
+  transition: opacity 200ms ease,
+              transform 250ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* When fading out (panel -> pill) */
+.content-view.panel-view.fading {
   opacity: 0;
+  transform: translateY(-8px);
+}
+
+/* When fading out (pill -> panel) */
+.content-view.pill-view.fading {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+/* Enter animation - panel comes from bottom */
+.content-view.panel-view:not(.fading) {
+  opacity: 1;
+  transform: translateY(0);
+  animation: panel-enter 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Enter animation - pill comes from top */
+.content-view.pill-view:not(.fading) {
+  opacity: 1;
+  transform: translateY(0);
+  animation: pill-enter 250ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pill-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 /* ── Pill — content only, visual chrome is on .content-container ── */

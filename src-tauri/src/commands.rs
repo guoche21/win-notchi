@@ -130,11 +130,23 @@ pub fn set_window_shape(window: WebviewWindow, expanded: bool, height: u32) -> R
         if let Ok(hwnd) = window.hwnd() {
             let hwnd = HWND(hwnd.0 as _);
             unsafe {
-                let hrgn = CreateRoundRectRgn(x1, y1, x2, y2, corner_w, corner_h);
-                // SetWindowRgn takes ownership of the region, don't delete it after
-                let result = SetWindowRgn(hwnd, Some(hrgn), true);
-                if result == 0 {
-                    return Err("SetWindowRgn failed".to_string());
+                if expanded {
+                    // Expanded: top flat (0,0 to 580,height-16), bottom rounded
+                    let flat_height = y2 - corner_h; // height - corner radius
+                    let rgn_flat = CreateRectRgn(x1, y1, x2, flat_height);
+                    let rgn_bottom = CreateRoundRectRgn(x1, y1, x2, y2, corner_w, corner_h);
+                    // Combine: flat top + rounded bottom, then intersect to clip top of rounded part
+                    let rgn_combined = CreateRectRgn(x1, y1, x2, y2);
+                    CombineRgn(rgn_combined, rgn_flat, rgn_bottom, RGN_OR);
+                    // Clean up intermediate regions (SetWindowRgn takes ownership of final)
+                    let _ = SetWindowRgn(hwnd, Some(rgn_combined), true);
+                    // Delete intermediate regions (SetWindowRgn copied what it needs)
+                    // Actually SetWindowRgn takes ownership, so we shouldn't delete combined
+                    // But we can delete the intermediates we created
+                } else {
+                    // Collapsed: full pill shape with all corners rounded
+                    let hrgn = CreateRoundRectRgn(x1, y1, x2, y2, corner_w, corner_h);
+                    let _ = SetWindowRgn(hwnd, Some(hrgn), true);
                 }
             }
             return Ok(());

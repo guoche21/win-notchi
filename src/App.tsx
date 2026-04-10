@@ -170,17 +170,20 @@ export default function App() {
         onMouseEnter={expand}
         onMouseLeave={scheduleCollapse}
       >
-        <div className={`content-inner${fading ? ' fading' : ''}`}>
-          {showPanel ? (
+        <div className="content-inner">
+          <div className={`content-view panel-view${!showPanel || fading ? ' fading' : ''}`}
+               style={{ position: showPanel ? 'relative' : 'absolute', width: '100%' }}>
             <SessionPanel
               sessions={sessions}
               onApprove={handleApprove}
               onJump={handleJump}
               highlightSessionId={justFinishedId}
             />
-          ) : (
+          </div>
+          <div className={`content-view pill-view${showPanel || fading ? ' fading' : ''}`}
+               style={{ position: showPanel ? 'absolute' : 'relative', width: '280px' }}>
             <Pill sessions={sessions} onExpand={expand} />
-          )}
+          </div>
         </div>
       </div>
       {toast && <div className="toast">{toast}</div>}

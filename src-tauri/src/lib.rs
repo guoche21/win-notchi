@@ -131,6 +131,7 @@ fn set_initial_window_shape(window: &WebviewWindow) -> Result<(), String> {
     if let Ok(hwnd) = window.hwnd() {
         let hwnd = HWND(hwnd.0 as _);
         unsafe {
+            // Collapsed pill: full rounded corners (it's floating, not attached to top)
             let hrgn = CreateRoundRectRgn(x1, y1, x2, y2, corner, corner);
             let _ = SetWindowRgn(hwnd, Some(hrgn), true);
         }
