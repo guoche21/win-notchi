@@ -25,7 +25,7 @@ function statusLabel(session: SessionState, highlight?: boolean): { text: string
       return { text: '? Asking', className: 'ask' };
     case 'Idle': {
       const hint = highlight ? 'Done! Click to jump for more detail' : '';
-      return { text: hint || `Idle · ${formatElapsed(session.elapsed_secs)}`, className: highlight ? 'idle-hint' : '' };
+      return { text: hint || `Idle · ${formatElapsed(session.elapsed_secs)}`, className: highlight ? 'idle-hint done-hint' : '' };
     }
     default:
       return { text: 'Unknown', className: '' };

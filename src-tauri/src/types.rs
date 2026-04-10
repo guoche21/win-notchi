@@ -6,6 +6,8 @@ pub enum TerminalType {
     WindowsTerminal,
     VSCode,
     Cursor,
+    GitBash,    // mintty.exe (Git Bash / MSYS2)
+    Standalone, // standalone pwsh / cmd via conhost
     Other,
 }
 
@@ -37,6 +39,7 @@ pub struct SessionState {
     pub name: String,          // last path component of cwd
     pub tab_title: Option<String>, // WT tab title set at SessionStart (used for jump)
     pub terminal_type: TerminalType, // Source terminal (WT, VSCode, etc.)
+    pub host_pid: Option<u32>, // PID of the host process (code.exe / wt.exe / mintty.exe)
     pub status: SessionStatus,
     pub current_tool: Option<String>,
     pub elapsed_secs: u64,

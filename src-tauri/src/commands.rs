@@ -30,15 +30,14 @@ pub async fn jump_to_session(
     session_id: String,
     store: State<'_, SharedStore>,
 ) -> Result<(), String> {
-    let (pid, tab_title, terminal_type) = {
+    let (pid, tab_title, cwd, terminal_type, host_pid) = {
         let s = store.lock().await;
         let session = s.get_by_session_id(&session_id)
             .ok_or_else(|| format!("Session {} not found", session_id))?;
-        // Use tab_title if set (by SessionStart), otherwise fallback to name
         let title = session.tab_title.clone().unwrap_or_else(|| session.name.clone());
-        (session.pid, title, session.terminal_type.clone())
+        (session.pid, title, session.cwd.clone(), session.terminal_type.clone(), session.host_pid)
     };
-    jump_to_session_window(pid, &tab_title, terminal_type)
+    jump_to_session_window(pid, &tab_title, &cwd, terminal_type, host_pid)
 }
 
 /// Resize the floating window height only — width always stays at PANEL_W.

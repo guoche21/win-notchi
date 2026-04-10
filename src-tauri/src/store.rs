@@ -47,6 +47,9 @@ impl SessionStore {
                     .to_string()
             });
 
+        // Always run process detection to get host_pid (file doesn't contain it)
+        let (detected_type, host_pid) = detect_terminal_type(pid);
+
         // Determine terminal type: prefer session file value, fallback to process detection
         let terminal_type = if let Some(tt) = terminal_type_from_file {
             let tt_lower = tt.to_lowercase();
@@ -61,11 +64,11 @@ impl SessionStore {
                 TerminalType::WindowsTerminal
             } else {
                 eprintln!("[upsert] Unknown terminal_type from file: '{}', falling back to detection", tt);
-                detect_terminal_type(pid)
+                detected_type
             }
         } else {
             eprintln!("[upsert] No terminal_type in file, using process detection");
-            detect_terminal_type(pid)
+            detected_type
         };
 
         // Use PID as the key - this ensures the same process is tracked even if session_id changes
@@ -76,6 +79,7 @@ impl SessionStore {
             name: name.clone(),
             tab_title: None,
             terminal_type,
+            host_pid,
             status: SessionStatus::Idle,
             current_tool: None,
             elapsed_secs: 0,
