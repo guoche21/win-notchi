@@ -119,8 +119,8 @@ export default function App() {
         setContainerH(PILL_H);
         setExpanded(false);
 
-        // Phase 3: When container almost collapsed (~280ms of 350ms), fade in pill
-        // This mirrors expand: container grows first, then content appears
+        // Phase 3: When container nearly collapsed (~320ms of 350ms), fade in pill
+        // Wait for UI to almost fully shrink before showing capsule content
         resizeTimer.current = window.setTimeout(() => {
           resizeTimer.current = null;
           setPillFadingIn(true);
@@ -130,8 +130,8 @@ export default function App() {
             setPillFadingIn(false);
             invoke('set_window_shape', { expanded: false, height: PILL_H }).catch(console.error);
             resizeWindow(PANEL_W, PILL_H).catch(console.error);
-          }, 200);
-        }, 280); // 80% of 350ms collapse transition
+          }, 150);
+        }, 320); // ~90% of 350ms collapse transition
       }, CONTENT_FADE_MS);
     }, 150);
   }, [sessions, resizeWindow]);
