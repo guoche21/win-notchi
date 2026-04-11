@@ -2,19 +2,25 @@
 
 Windows 版 Claude Code 悬浮监控面板，灵感来自 macOS Dynamic Island。以胶囊形状悬停在屏幕顶部，实时显示所有 Claude Code 会话状态，支持直接在面板中审批权限请求、回答问题，以及一键跳转到对应终端窗口。
 
-![状态: 胶囊收起](docs/pill.png) → ![状态: 面板展开](docs/panel.png)
+![状态: 胶囊收起](./docs/pill.png)
+
+![状态: 面板展开](./docs/panel.png)
+
+## 演示网站
+
+https://beta.cxmuc.com/Elliot/demo
 
 ---
 
 ## 安装
 
-从 [Releases](../../releases) 下载最新的 `win-notchi_x.x.x_x64-setup.exe`，双击安装即可。
+从 [Releases](https://gitlab-internal.xinhulu.com/elliot/win-notchi/-/releases) 下载最新的 `win-notchi_x.x.x_x64-setup.exe`，双击安装即可。
 
 安装后首次启动会自动将 Hook 写入 `~/.claude/settings.json`，并在通知区域（系统托盘）出现图标。**已运行中的 Claude Code 会话在软件启动后便会显示在胶囊中。**
 
 ### 系统要求
 
-- Windows 10 / 11 (x64)
+- Windows 10
 - [Claude Code](https://claude.ai/code) CLI 已安装
 
 ---
