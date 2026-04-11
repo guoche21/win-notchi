@@ -1166,9 +1166,18 @@ pub fn detect_terminal_type(pid: u32) -> (crate::types::TerminalType, Option<u32
                 Some(v) => v,
                 None => {
                     eprintln!("[detect-terminal] No parent found for pid {} at depth {}", current_pid, depth);
-                    // Chain is broken — the parent PID (current_pid) is not in the snapshot,
-                    // likely an already-exited conpty/OpenConsole process (common in MSYS2/WT).
-                    // Try a reverse scan: find a WT process that has session_pid in its subtree.
+                    // Chain is broken — parent PID is not in the snapshot (already-exited process).
+                    //
+                    // If we have already seen a recognized shell (powershell, cmd, bash), this is
+                    // almost certainly a standalone terminal (e.g., elevated PowerShell launched via
+                    // UAC/consent.exe which exits immediately). Do NOT attempt the WT reverse scan —
+                    // it would incorrectly attribute the session to the only open WT window.
+                    if shell_pid.is_some() {
+                        eprintln!("[detect-terminal] Chain broken but shell process seen — likely standalone, skipping WT scan");
+                        break;
+                    }
+                    // No recognized shell seen: could be MSYS2/Git Bash in WT where OpenConsole
+                    // exited before we could walk past it. Try the reverse scan.
                     eprintln!("[detect-terminal] Attempting reverse WT scan from broken chain...");
                     if let Some((wt_pid, oc_pid)) = find_wt_ancestor_for_pid(pid, &parent_map) {
                         eprintln!("[detect-terminal] Reverse scan found WT pid={} openconsole_pid={:?}", wt_pid, oc_pid);
