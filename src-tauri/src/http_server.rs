@@ -97,8 +97,13 @@ async fn handle_hook(
                     pid, terminal_type, host_pid, openconsole_pid);
 
                 // Persist detected PIDs to session file so discovery picks them up
-                // even after OpenConsole has exited
-                if host_pid.is_some() || openconsole_pid.is_some() {
+                // even after OpenConsole has exited.
+                // Only do this for WT sessions — openconsole_pid is WT-specific,
+                // and writing vibeHostPid for non-WT sessions can cause stale data
+                // if detection was wrong (e.g., VSCode/Cursor misidentified as WT).
+                if terminal_type == crate::types::TerminalType::WindowsTerminal
+                    && (host_pid.is_some() || openconsole_pid.is_some())
+                {
                     persist_vibe_pids(&sessions_dir, pid, host_pid, openconsole_pid);
                 }
 

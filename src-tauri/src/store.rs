@@ -52,10 +52,13 @@ impl SessionStore {
         // Run process detection for terminal type + live host_pid/openconsole_pid
         let (detected_type, detected_host_pid, detected_openconsole_pid) = detect_terminal_type(pid);
 
-        // Prefer file-stored PIDs (captured at SessionStart while OpenConsole was alive)
-        // over freshly detected values (which may be None if OpenConsole already exited)
-        let host_pid = host_pid_from_file.or(detected_host_pid);
-        let openconsole_pid = openconsole_pid_from_file.or(detected_openconsole_pid);
+        // For WindowsTerminal: prefer file-stored PIDs (captured at SessionStart while OpenConsole
+        // was alive) because OpenConsole may have already exited by discovery scan time.
+        // For other terminals (VSCode/Cursor/etc.): prefer live detection — code.exe/cursor.exe
+        // persists for the session lifetime, so live detection is reliable. File-stored PIDs may
+        // be stale (e.g., from a previous wrong WT detection for the same session).
+        // terminal_type is determined below, so we defer the host_pid decision after that block.
+        // (Using a closure to avoid computing terminal_type twice.)
 
         // Determine terminal type: prefer session file value, fallback to process detection
         let terminal_type = if let Some(tt) = terminal_type_from_file {
@@ -76,6 +79,15 @@ impl SessionStore {
         } else {
             eprintln!("[upsert] No terminal_type in file, using process detection");
             detected_type
+        };
+
+        // Now decide host_pid / openconsole_pid based on terminal type.
+        // WT only: file-stored PIDs take precedence (OpenConsole may have already exited).
+        // Non-WT: live detection takes precedence (process persists; file may be stale/wrong).
+        let (host_pid, openconsole_pid) = if terminal_type == TerminalType::WindowsTerminal {
+            (host_pid_from_file.or(detected_host_pid), openconsole_pid_from_file.or(detected_openconsole_pid))
+        } else {
+            (detected_host_pid.or(host_pid_from_file), None)
         };
 
         // Use PID as the key - this ensures the same process is tracked even if session_id changes
