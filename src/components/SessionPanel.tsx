@@ -27,7 +27,7 @@ function QuitFooter({ onQuit }: { onQuit: () => void }) {
     <div style={{
       display: 'flex',
       justifyContent: 'flex-end',
-      padding: '7px 14px 9px',
+      padding: '6px 14px',
       borderTop: '1px solid rgba(255, 255, 255, 0.07)',
     }}>
       <button

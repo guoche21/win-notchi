@@ -187,13 +187,16 @@ html, body, #root {
   flex-direction: column;
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
-.session-row:last-child { border-bottom: none; }
+/* Footer is always the last child, so :last-child never matches session-row.
+   Use :has() to target the session-row immediately before the footer. */
+.session-row:has(+ :not(.session-row)) { border-bottom: none; }
 
 .session-row-header {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 14px 20px;
+  height: 76px;        /* matches ROW_H constant in App.tsx */
+  padding: 0 20px;
   cursor: pointer;
   border-left: 3px solid transparent;
   transition: background 150ms ease, border-color 150ms ease;

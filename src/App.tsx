@@ -8,10 +8,10 @@ import { useSessions } from './hooks/useSessions';
 
 const PILL_H = 52;
 const PANEL_W = 580;
-const ROW_H = 76;
+const ROW_H = 77;   // 76px header (height: 76px in CSS) + 1px border-bottom
 const APPROVE_H = 160;
 const ASK_H = 170;
-const FOOTER_H = 36; // quit button footer
+const FOOTER_H = 33; // 1px borderTop + 6px pad + ~20px button + 6px pad
 
 const CONTENT_FADE_MS = 150;   // content opacity transition — must match CSS
 // Extra padding so the window is always big enough; avoids resize-on-expand flicker
