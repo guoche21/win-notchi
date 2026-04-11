@@ -10,7 +10,7 @@ Windows 版 Claude Code 悬浮监控面板，灵感来自 macOS Dynamic Island�
 
 从 [Releases](../../releases) 下载最新的 `win-notchi_x.x.x_x64-setup.exe`，双击安装即可。
 
-安装后首次启动会自动将 Hook 写入 `~/.claude/settings.json`，并在通知区域（系统托盘）出现图标。**已运行中的 Claude Code 会话需要重启后才会被接管。**
+安装后首次启动会自动将 Hook 写入 `~/.claude/settings.json`，并在通知区域（系统托盘）出现图标。**已运行中的 Claude Code 会话在软件启动后便会显示在胶囊中。**
 
 ### 系统要求
 
@@ -43,9 +43,11 @@ Windows 版 Claude Code 悬浮监控面板，灵感来自 macOS Dynamic Island�
 5. **问题回答**：面板展示问题和选项，点击选项即可响应
 6. **跳转终端**：点击会话行跳转到对应终端；Claude 完成后展开时也可点击跳转查看结果
 
-### 退出
+### 显隐和退出
 
-右键系统托盘图标 → **退出**，或在展开面板中点击右下角 **Quit** 按钮。退出时自动从 `~/.claude/settings.json` 移除 Hook 配置。
+右键系统托盘图标可以控制软件显隐。退出。
+
+或在展开面板中点击右下角 **Quit** 按钮。退出时自动从 `~/.claude/settings.json` 移除 Hook 配置。
 
 ---
 
