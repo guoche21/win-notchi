@@ -233,8 +233,8 @@ html, body, #root {
 .session-sub.ask  { color: #bf5af2; }
 /* Idle hint (just finished) */
 .session-sub.idle-hint { color: rgba(255, 255, 255, 0.45); }
-/* Done highlight: Apple green */
-.session-sub.done-hint { color: #30d158; font-weight: 500; }
+/* Done highlight: Bright Blue (dark-bg link color per DESIGN.md) */
+.session-sub.done-hint { color: #2997ff; font-weight: 500; }
 
 /* ── Approve Block ── */
 .approve-block {
