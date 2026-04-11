@@ -28,7 +28,7 @@ function QuitFooter({ onQuit }: { onQuit: () => void }) {
       display: 'flex',
       justifyContent: 'flex-end',
       padding: '7px 14px 9px',
-      borderTop: '1px solid rgba(100, 200, 255, 0.08)',
+      borderTop: '1px solid rgba(255, 255, 255, 0.07)',
     }}>
       <button
         onClick={onQuit}
@@ -67,7 +67,7 @@ export function SessionPanel({ sessions, onApprove, onAnswer, onJump, onQuit, hi
   if (sorted.length === 0) {
     return (
       <div className="panel">
-        <div style={{ color: '#5a6688', fontSize: 11, textAlign: 'center', padding: '12px 14px' }}>
+        <div style={{ color: 'rgba(255,255,255,0.30)', fontSize: 12, textAlign: 'center', padding: '12px 14px', letterSpacing: '-0.1px' }}>
           No active Claude Code sessions
         </div>
         <QuitFooter onQuit={onQuit} />

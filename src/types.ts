@@ -20,22 +20,22 @@ export interface SessionState {
   pending: PendingInfo | null;
 }
 
-// Status color mapping - single source of truth
+// Status color mapping - single source of truth (Apple system colors)
 export function getStatusColor(status: SessionStatus): string {
   switch (status) {
-    case 'Running': return '#4ade80';      // Green - active
-    case 'Idle': return '#60a5fa';         // Blue - standby
-    case 'WaitingApprove': return '#fbbf24'; // Yellow - needs approval
-    case 'WaitingAsk': return '#a78bfa';   // Purple - needs input
-    default: return '#5a6688';             // Gray - unknown
+    case 'Running': return '#30d158';        // Apple green - active
+    case 'Idle': return '#8e8e93';           // Apple gray - standby
+    case 'WaitingApprove': return '#ff9f0a'; // Apple orange - needs approval
+    case 'WaitingAsk': return '#bf5af2';     // Apple purple - needs input
+    default: return '#48484a';               // Dark gray - unknown
   }
 }
 
 // Pill overall color based on sessions aggregate state
 export function getPillColor(sessions: SessionState[]): string {
-  if (sessions.some(s => s.status === 'WaitingApprove')) return '#fbbf24';
-  if (sessions.some(s => s.status === 'WaitingAsk')) return '#a78bfa';
-  if (sessions.some(s => s.status === 'Running')) return '#4ade80';
-  if (sessions.length > 0 && sessions.every(s => s.status === 'Idle')) return '#60a5fa';
-  return '#5a6688';
+  if (sessions.some(s => s.status === 'WaitingApprove')) return '#ff9f0a';
+  if (sessions.some(s => s.status === 'WaitingAsk')) return '#bf5af2';
+  if (sessions.some(s => s.status === 'Running')) return 'rgba(255,255,255,0.80)';
+  if (sessions.length > 0 && sessions.every(s => s.status === 'Idle')) return 'rgba(255,255,255,0.45)';
+  return 'rgba(255,255,255,0.30)';
 }
