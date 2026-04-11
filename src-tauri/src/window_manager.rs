@@ -1083,14 +1083,11 @@ fn find_wt_ancestor_for_pid(
         }
     }
 
-    // Last resort: if there's exactly one WT process and the ancestor chain ends at a phantom
-    // PID (i.e., an already-exited OpenConsole), the session must belong to that WT.
-    // We return it without openconsole_pid — tab selection will fall back to title matching
-    // within the correct WT window, which is more precise than searching all windows.
-    if !phantom_pids.is_empty() && wt_pids.len() == 1 {
-        eprintln!("[reverse-scan] Single WT + phantom chain: session belongs to WT pid={} (no openconsole_pid)", wt_pids[0]);
-        return Some((wt_pids[0], None));
-    }
+    // Note: The "single WT + phantom chain" heuristic (assume the only WT window owns the
+    // session if there are phantom PIDs) was removed. It caused false positives for
+    // VSCode/Cursor sessions whose process chain had phantom intermediates (e.g., exited
+    // ptyHost workers). MSYS2/Git Bash in WT is now handled at SessionStart time by
+    // capturing openconsole_pid before OpenConsole exits, so this heuristic is not needed.
 
     eprintln!("[reverse-scan] session_pid={} not found under any WT process", session_pid);
     None
