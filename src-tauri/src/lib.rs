@@ -169,6 +169,9 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 "quit" => {
+                    if let Err(e) = settings::remove_hooks() {
+                        eprintln!("[tray] Failed to remove hooks on exit: {}", e);
+                    }
                     app.exit(0);
                 }
                 _ => {}

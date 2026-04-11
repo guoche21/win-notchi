@@ -135,6 +135,63 @@ pub fn setup_hooks(port: u16) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Check if a URL belongs to VibeIsland (http://localhost:{port}/hooks).
+fn is_vibe_hook_url(url: &str) -> bool {
+    if let Some(rest) = url.strip_prefix("http://localhost:") {
+        if let Some(port_str) = rest.strip_suffix("/hooks") {
+            return port_str.parse::<u16>().is_ok();
+        }
+    }
+    false
+}
+
+/// Remove all VibeIsland hook entries from settings.json.
+/// Matches any localhost port so stale entries from old ports are also cleaned up.
+pub fn remove_hooks() -> Result<(), String> {
+    let path = claude_settings_path();
+    if !path.exists() {
+        return Ok(());
+    }
+    let content = std::fs::read_to_string(&path)
+        .map_err(|e| format!("read: {e}"))?;
+    let mut settings: Value = serde_json::from_str(&content)
+        .map_err(|e| format!("parse: {e}"))?;
+
+    let mut changed = false;
+    if let Some(hooks) = settings.get_mut("hooks").and_then(|h| h.as_object_mut()) {
+        for arr in hooks.values_mut() {
+            if let Some(entries) = arr.as_array_mut() {
+                let before = entries.len();
+                entries.retain(|rule| {
+                    !rule.get("hooks")
+                        .and_then(|h| h.as_array())
+                        .map_or(false, |actions| {
+                            actions.iter().any(|a| {
+                                a.get("url")
+                                    .and_then(|u| u.as_str())
+                                    .map_or(false, is_vibe_hook_url)
+                            })
+                        })
+                });
+                if entries.len() != before {
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    if !changed {
+        return Ok(());
+    }
+
+    let json_str = serde_json::to_string_pretty(&settings)
+        .map_err(|e| format!("serialize: {e}"))?;
+    std::fs::write(&path, json_str)
+        .map_err(|e| format!("write: {e}"))?;
+    eprintln!("[settings] Removed VibeIsland hooks from settings.json");
+    Ok(())
+}
+
 /// Update the hook URLs in settings.json when the port changes.
 /// Removes old URLs matching the old port, adds new ones.
 pub fn update_hook_port(old_port: u16, new_port: u16) -> Result<(), String> {
@@ -233,5 +290,56 @@ mod tests {
         merge_hooks(&mut settings, 9876);
         assert_eq!(settings["model"].as_str().unwrap(), "claude-opus");
         assert_eq!(settings["theme"].as_str().unwrap(), "dark");
+    }
+
+    #[test]
+    fn remove_hooks_clears_vibe_entries() {
+        // Start with our hooks written, plus an unrelated hook
+        let mut settings = json!({
+            "hooks": {
+                "Stop": [{ "type": "command", "command": "notify.exe" }]
+            }
+        });
+        merge_hooks(&mut settings, 9876);
+        // Confirm our entry is there
+        let stop = settings["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 2);
+
+        // Now simulate remove_hooks inline (can't call the file-based fn in unit test)
+        if let Some(hooks) = settings.get_mut("hooks").and_then(|h| h.as_object_mut()) {
+            for arr in hooks.values_mut() {
+                if let Some(entries) = arr.as_array_mut() {
+                    entries.retain(|rule| {
+                        !rule.get("hooks")
+                            .and_then(|h| h.as_array())
+                            .map_or(false, |actions| {
+                                actions.iter().any(|a| {
+                                    a.get("url")
+                                        .and_then(|u| u.as_str())
+                                        .map_or(false, is_vibe_hook_url)
+                                })
+                            })
+                    });
+                }
+            }
+        }
+
+        // Our entry is gone, unrelated entry preserved
+        let stop = settings["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 1);
+        assert_eq!(stop[0]["type"].as_str().unwrap(), "command");
+        // Other events (e.g., SessionStart) had only our entry — now empty
+        let session_start = settings["hooks"]["SessionStart"].as_array().unwrap();
+        assert_eq!(session_start.len(), 0);
+    }
+
+    #[test]
+    fn is_vibe_hook_url_matches_correctly() {
+        assert!(is_vibe_hook_url("http://localhost:9876/hooks"));
+        assert!(is_vibe_hook_url("http://localhost:9885/hooks"));
+        assert!(!is_vibe_hook_url("http://localhost:9876/other"));
+        assert!(!is_vibe_hook_url("https://localhost:9876/hooks"));
+        assert!(!is_vibe_hook_url("http://example.com:9876/hooks"));
+        assert!(!is_vibe_hook_url("http://localhost:notaport/hooks"));
     }
 }
