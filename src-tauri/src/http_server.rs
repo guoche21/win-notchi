@@ -67,17 +67,66 @@ async fn handle_hook(
     match event {
         // ── Session lifecycle ──────────────────────────────────────────────────────
         "SessionStart" => {
-            // SessionStart 只更新现有 session 的状态，不创建新 session
-            // 新 session 由 discovery 从 ~/.claude/sessions/ 文件扫描创建
             eprintln!("[hook SessionStart] session_id={}", session_id);
-            let mut s = store.lock().await;
-            if let Some(session) = s.get_by_session_id_mut(&session_id) {
-                session.status = SessionStatus::Idle;
-                eprintln!("[hook SessionStart] updated existing session: {}", session_id);
+
+            // Immediately detect terminal type while OpenConsole is still alive.
+            // Discovery runs every 5s; for MSYS2/Git Bash in WT, OpenConsole exits
+            // within milliseconds of starting bash, so detection at discovery time
+            // always misses it. We must detect NOW.
+            let sessions_dir = {
+                let home = std::env::var("USERPROFILE")
+                    .or_else(|_| std::env::var("HOME"))
+                    .unwrap_or_else(|_| ".".to_string());
+                std::path::PathBuf::from(home).join(".claude").join("sessions")
+            };
+
+            // Find the session file to get the PID (hook payload doesn't include it)
+            let files = crate::discovery::read_session_files(&sessions_dir);
+            if let Some(sf) = files.iter().find(|f| f.session_id == session_id) {
+                let pid = sf.pid;
+                let session_name = sf.name.clone().unwrap_or_else(|| {
+                    sf.cwd.split(['/', '\\']).filter(|s| !s.is_empty())
+                        .last().unwrap_or("session").to_string()
+                });
+
+                // Detect terminal type with a fresh process snapshot
+                let (terminal_type, host_pid, openconsole_pid) =
+                    crate::window_manager::detect_terminal_type(pid);
+
+                eprintln!("[hook SessionStart] pid={} type={:?} host_pid={:?} openconsole_pid={:?}",
+                    pid, terminal_type, host_pid, openconsole_pid);
+
+                // Persist detected PIDs to session file so discovery picks them up
+                // even after OpenConsole has exited
+                if host_pid.is_some() || openconsole_pid.is_some() {
+                    persist_vibe_pids(&sessions_dir, pid, host_pid, openconsole_pid);
+                }
+
+                // Update store immediately (don't wait for discovery)
+                {
+                    let mut s = store.lock().await;
+                    s.update_terminal_info(pid, terminal_type.clone(), host_pid, openconsole_pid);
+                    if let Some(session) = s.sessions.get_mut(&pid) {
+                        session.status = SessionStatus::Idle;
+                    }
+                    eprintln!("[hook SessionStart] store updated for pid={}", pid);
+                }
+
+                // Set WT tab title so title-matching fallback stays reliable.
+                // At this moment the user's WT tab is focused (they just started Claude),
+                // so --window 0 targets the correct tab.
+                #[cfg(target_os = "windows")]
+                if terminal_type == crate::types::TerminalType::WindowsTerminal {
+                    crate::window_manager::set_wt_tab_title(&session_name);
+                }
             } else {
-                eprintln!("[hook SessionStart] session not found (will be created by discovery): {}", session_id);
+                eprintln!("[hook SessionStart] session file not found for {}, updating status only", session_id);
+                let mut s = store.lock().await;
+                if let Some(session) = s.get_by_session_id_mut(&session_id) {
+                    session.status = SessionStatus::Idle;
+                }
             }
-            drop(s);
+
             emit_sessions(store, app).await;
             Ok(Json(json!({})))
         }
@@ -281,6 +330,50 @@ async fn handle_hook(
         }
 
         _ => Ok(Json(json!({}))),
+    }
+}
+
+/// Write vibeHostPid and vibeOpenconsolePid into the session file so that
+/// discovery scans can read them even after OpenConsole has exited.
+fn persist_vibe_pids(
+    sessions_dir: &std::path::Path,
+    pid: u32,
+    host_pid: Option<u32>,
+    openconsole_pid: Option<u32>,
+) {
+    let path = sessions_dir.join(format!("{}.json", pid));
+    let content = match std::fs::read_to_string(&path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("[persist-vibe-pids] read failed for pid={}: {}", pid, e);
+            return;
+        }
+    };
+    let mut json: std::collections::HashMap<String, serde_json::Value> =
+        match serde_json::from_str(&content) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("[persist-vibe-pids] parse failed for pid={}: {}", pid, e);
+                return;
+            }
+        };
+
+    if let Some(hpid) = host_pid {
+        json.insert("vibeHostPid".to_string(), serde_json::Value::Number(hpid.into()));
+    }
+    if let Some(ocpid) = openconsole_pid {
+        json.insert("vibeOpenconsolePid".to_string(), serde_json::Value::Number(ocpid.into()));
+    }
+
+    match serde_json::to_string_pretty(&json) {
+        Ok(new_content) => {
+            if let Err(e) = std::fs::write(&path, new_content) {
+                eprintln!("[persist-vibe-pids] write failed for pid={}: {}", pid, e);
+            } else {
+                eprintln!("[persist-vibe-pids] wrote host_pid={:?} openconsole_pid={:?} for pid={}", host_pid, openconsole_pid, pid);
+            }
+        }
+        Err(e) => eprintln!("[persist-vibe-pids] serialize failed for pid={}: {}", pid, e),
     }
 }
 

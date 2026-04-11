@@ -116,12 +116,13 @@ pub async fn run_discovery(store: SharedStore, app: AppHandle) {
                     ensure_session_name(&file_path, &sf.session_id, &sf.cwd);
                 }
 
-                eprintln!("[discovery] upsert session_id={} pid={} cwd={}", sf.session_id, sf.pid, sf.cwd);
+                eprintln!("[discovery] upsert session_id={} pid={} cwd={} vibe_host_pid={:?} vibe_oc_pid={:?}",
+                    sf.session_id, sf.pid, sf.cwd, sf.vibe_host_pid, sf.vibe_openconsole_pid);
                 // Re-read file to get potentially updated name (e.g., after /rename)
                 let current_name = read_session_file_raw(&file_path)
                     .and_then(|(_, json)| json.get("name").cloned())
                     .and_then(|v| v.as_str().map(String::from));
-                s.upsert_from_file(&sf.session_id, sf.pid, &sf.cwd, sf.started_at, sf.terminal_type.as_deref(), current_name.as_deref());
+                s.upsert_from_file(&sf.session_id, sf.pid, &sf.cwd, sf.started_at, sf.terminal_type.as_deref(), current_name.as_deref(), sf.vibe_host_pid, sf.vibe_openconsole_pid);
 
                 // Set tab_title using name from session file (for jump functionality)
                 // If name was just set above, re-read to get the new value

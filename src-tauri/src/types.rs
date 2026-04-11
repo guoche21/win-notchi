@@ -59,6 +59,11 @@ pub struct SessionFile {
     pub kind: String,
     pub name: Option<String>, // Session name (may differ from cwd-derived name)
     pub terminal_type: Option<String>, // TERM_PROGRAM from hook (vscode, wt, etc.)
+    // Fields written by VibeIsland at SessionStart time (camelCase for JSON)
+    #[serde(default, rename = "vibeHostPid")]
+    pub vibe_host_pid: Option<u32>,
+    #[serde(default, rename = "vibeOpenconsolePid")]
+    pub vibe_openconsole_pid: Option<u32>,
 }
 
 /// Hook payload from Claude Code HTTP POST.

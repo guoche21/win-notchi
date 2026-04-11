@@ -33,7 +33,9 @@ impl SessionStore {
     /// If session_id changed (e.g., during resume), it will be updated.
     /// terminal_type_from_file: TERM_PROGRAM from session file (more reliable than process detection)
     /// name_from_file: name from session file (used for display, e.g., after /rename)
-    pub fn upsert_from_file(&mut self, session_id: &str, pid: u32, cwd: &str, started_at: u64, terminal_type_from_file: Option<&str>, name_from_file: Option<&str>) {
+    /// host_pid_from_file / openconsole_pid_from_file: persisted by VibeIsland at SessionStart time
+    ///   (captured while OpenConsole was alive; preferred over late-detected values)
+    pub fn upsert_from_file(&mut self, session_id: &str, pid: u32, cwd: &str, started_at: u64, terminal_type_from_file: Option<&str>, name_from_file: Option<&str>, host_pid_from_file: Option<u32>, openconsole_pid_from_file: Option<u32>) {
         use crate::types::TerminalType;
 
         // Use name from file if available (e.g., after /rename), otherwise derive from cwd
@@ -47,8 +49,13 @@ impl SessionStore {
                     .to_string()
             });
 
-        // Always run process detection to get host_pid and openconsole_pid (file doesn't contain them)
-        let (detected_type, host_pid, openconsole_pid) = detect_terminal_type(pid);
+        // Run process detection for terminal type + live host_pid/openconsole_pid
+        let (detected_type, detected_host_pid, detected_openconsole_pid) = detect_terminal_type(pid);
+
+        // Prefer file-stored PIDs (captured at SessionStart while OpenConsole was alive)
+        // over freshly detected values (which may be None if OpenConsole already exited)
+        let host_pid = host_pid_from_file.or(detected_host_pid);
+        let openconsole_pid = openconsole_pid_from_file.or(detected_openconsole_pid);
 
         // Determine terminal type: prefer session file value, fallback to process detection
         let terminal_type = if let Some(tt) = terminal_type_from_file {
@@ -78,7 +85,7 @@ impl SessionStore {
             cwd: cwd.to_string(),
             name: name.clone(),
             tab_title: None,
-            terminal_type,
+            terminal_type: terminal_type.clone(),
             host_pid,
             openconsole_pid,
             status: SessionStatus::Idle,
@@ -93,7 +100,26 @@ impl SessionStore {
         entry.cwd = cwd.to_string();
         entry.name = name;
         entry.started_at = started_at;
-        // Note: tab_title and terminal_type are NOT updated here - they're set once
+        // Upgrade terminal info if we previously had no useful data but now do
+        // (e.g., file-stored vibe_* PIDs arrive via discovery after SessionStart persisted them)
+        if (entry.terminal_type == TerminalType::Other || entry.host_pid.is_none())
+            && (host_pid.is_some() || terminal_type != TerminalType::Other)
+        {
+            entry.terminal_type = terminal_type;
+            entry.host_pid = host_pid;
+            entry.openconsole_pid = entry.openconsole_pid.or(openconsole_pid);
+        }
+    }
+
+    /// Update terminal detection info for a session (called from SessionStart hook).
+    /// Always overwrites existing values — hook-time detection is most reliable
+    /// because OpenConsole is guaranteed to still be alive.
+    pub fn update_terminal_info(&mut self, pid: u32, terminal_type: crate::types::TerminalType, host_pid: Option<u32>, openconsole_pid: Option<u32>) {
+        if let Some(session) = self.sessions.get_mut(&pid) {
+            session.terminal_type = terminal_type;
+            session.host_pid = host_pid;
+            session.openconsole_pid = openconsole_pid;
+        }
     }
 
     /// Get a session by its session_id (for hook event handling).
@@ -141,7 +167,7 @@ mod tests {
     #[test]
     fn upsert_creates_new_session() {
         let mut store = SessionStore::new();
-        store.upsert_from_file("s1", 100, r"C:\proj\my-app", 1706000000000, None, None);
+        store.upsert_from_file("s1", 100, r"C:\proj\my-app", 1706000000000, None, None, None, None);
         assert!(store.sessions.contains_key(&100));  // Key is PID
         let s = &store.sessions[&100];
         assert_eq!(s.name, "my-app");
@@ -152,7 +178,7 @@ mod tests {
     #[test]
     fn upsert_uses_name_from_file() {
         let mut store = SessionStore::new();
-        store.upsert_from_file("s1", 100, r"C:\proj\my-app", 1706000000000, None, Some("renamed-session"));
+        store.upsert_from_file("s1", 100, r"C:\proj\my-app", 1706000000000, None, Some("renamed-session"), None, None);
         let s = &store.sessions[&100];
         assert_eq!(s.name, "renamed-session");
     }
@@ -160,9 +186,9 @@ mod tests {
     #[test]
     fn upsert_preserves_status_on_second_call() {
         let mut store = SessionStore::new();
-        store.upsert_from_file("s1", 100, r"C:\proj\my-app", 1706000000000, None, None);
+        store.upsert_from_file("s1", 100, r"C:\proj\my-app", 1706000000000, None, None, None, None);
         store.sessions.get_mut(&100).unwrap().status = SessionStatus::Running;
-        store.upsert_from_file("s1", 100, r"C:\proj\my-app", 1706000000000, None, None);
+        store.upsert_from_file("s1", 100, r"C:\proj\my-app", 1706000000000, None, None, None, None);
         assert_eq!(store.sessions[&100].status, SessionStatus::Running);
     }
 
@@ -170,11 +196,11 @@ mod tests {
     fn upsert_updates_session_id_when_changed() {
         let mut store = SessionStore::new();
         // First: session with id "old-id" and pid 100
-        store.upsert_from_file("old-id", 100, r"C:\proj\my-app", 1706000000000, None, None);
+        store.upsert_from_file("old-id", 100, r"C:\proj\my-app", 1706000000000, None, None, None, None);
         assert_eq!(store.sessions[&100].session_id, "old-id");
 
         // Then: same pid but new session_id (happens during resume)
-        store.upsert_from_file("new-id", 100, r"C:\proj\my-app", 1706000000000, None, None);
+        store.upsert_from_file("new-id", 100, r"C:\proj\my-app", 1706000000000, None, None, None, None);
         assert_eq!(store.sessions[&100].session_id, "new-id");
         // Should still be only 1 session
         assert_eq!(store.sessions.len(), 1);
@@ -183,8 +209,8 @@ mod tests {
     #[test]
     fn get_by_session_id_works() {
         let mut store = SessionStore::new();
-        store.upsert_from_file("abc-123", 100, r"C:\proj\a", 0, None, None);
-        store.upsert_from_file("def-456", 200, r"C:\proj\b", 0, None, None);
+        store.upsert_from_file("abc-123", 100, r"C:\proj\a", 0, None, None, None, None);
+        store.upsert_from_file("def-456", 200, r"C:\proj\b", 0, None, None, None, None);
 
         let s = store.get_by_session_id("abc-123");
         assert!(s.is_some());
@@ -196,8 +222,8 @@ mod tests {
     #[test]
     fn prune_removes_dead_sessions() {
         let mut store = SessionStore::new();
-        store.upsert_from_file("s1", 100, r"C:\proj\a", 0, None, None);
-        store.upsert_from_file("s2", 200, r"C:\proj\b", 0, None, None);
+        store.upsert_from_file("s1", 100, r"C:\proj\a", 0, None, None, None, None);
+        store.upsert_from_file("s2", 200, r"C:\proj\b", 0, None, None, None, None);
         store.prune_by_pids(&[100]);
         assert!(store.sessions.contains_key(&100));
         assert!(!store.sessions.contains_key(&200));
@@ -206,8 +232,8 @@ mod tests {
     #[test]
     fn snapshot_returns_all_sessions() {
         let mut store = SessionStore::new();
-        store.upsert_from_file("s1", 100, r"C:\proj\a", 0, None, None);
-        store.upsert_from_file("s2", 200, r"C:\proj\b", 0, None, None);
+        store.upsert_from_file("s1", 100, r"C:\proj\a", 0, None, None, None, None);
+        store.upsert_from_file("s2", 200, r"C:\proj\b", 0, None, None, None, None);
         let snap = store.snapshot();
         assert_eq!(snap.len(), 2);
     }
