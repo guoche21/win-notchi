@@ -1,0 +1,1365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>win-notchi - Claude Code Session Monitor</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: #0a0a0a;
+            min-height: 100vh;
+            overflow-x: hidden;
+            color: #ccd6f6;
+        }
+
+        /* 背景噪点效果 */
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+            opacity: 0.03;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* 顶部神光效果 */
+        .god-ray {
+            position: fixed;
+            top: -50%;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 100vw;
+            height: 100vh;
+            background: radial-gradient(ellipse at center top, rgba(100, 200, 255, 0.1) 0%, transparent 60%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* 主容器 */
+        .container {
+            position: relative;
+            z-index: 10;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 40px 20px;
+        }
+
+        /* Windows 桌面区域 */
+        .desktop-area {
+            position: relative;
+            width: 90%;
+            max-width: 1200px;
+            height: 600px;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            border-radius: 12px;
+            box-shadow:
+                0 25px 50px -12px rgba(0, 0, 0, 0.5),
+                inset 0 1px 0 rgba(255, 255, 255, 0.1);
+            overflow: hidden;
+            margin-top: 60px;
+        }
+
+        /* Windows 任务栏 */
+        .taskbar {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 40px;
+            background: rgba(30, 30, 30, 0.95);
+            backdrop-filter: blur(10px);
+            display: flex;
+            align-items: center;
+            padding: 0 15px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .taskbar-start {
+            width: 30px;
+            height: 30px;
+            background: linear-gradient(135deg, #00a4ef, #0078d4);
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-right: 10px;
+        }
+
+        .taskbar-start::before {
+            content: '⊞';
+            color: white;
+            font-size: 16px;
+        }
+
+        .taskbar-icons {
+            display: flex;
+            gap: 8px;
+            flex: 1;
+        }
+
+        .taskbar-icon {
+            width: 32px;
+            height: 32px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+        }
+
+        .taskbar-time {
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 12px;
+            padding: 0 10px;
+        }
+
+        /* ============================================
+           win-notchi 主容器 - 完全复现实际应用
+           ============================================ */
+
+        .vibe-island-container {
+            position: absolute;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 280px;
+            height: 52px;
+            overflow: hidden;
+            background: rgba(10, 10, 28, 0.96);
+            border-radius: 0 0 22px 22px;
+            border: 1px solid rgba(100, 200, 255, 0.2);
+            border-top: none;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+            /* 收起动画 */
+            transition: width 350ms cubic-bezier(0.4, 0, 0.2, 1),
+                        height 350ms cubic-bezier(0.4, 0, 0.2, 1),
+                        border-radius 200ms ease;
+        }
+
+        .vibe-island-container.expanded {
+            width: 580px;
+            height: var(--panel-height, 52px);
+            border-radius: 0 0 16px 16px;
+            border-color: rgba(100, 200, 255, 0.15);
+            /* 展开动画 */
+            transition: width 350ms cubic-bezier(0, 0, 0.2, 1),
+                        height 350ms cubic-bezier(0, 0, 0.2, 1),
+                        border-radius 200ms ease;
+        }
+
+        .content-inner {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            position: relative;
+        }
+
+        /* ============================================
+           内容视图 - 动画控制
+           ============================================ */
+
+        .content-view {
+            width: 100%;
+            opacity: 1;
+            transform: translateY(0);
+            transition: none;
+        }
+
+        .content-view.hidden {
+            opacity: 0;
+            pointer-events: none;
+            position: absolute;
+        }
+
+        /* ===== EXPAND SEQUENCE ===== */
+        /* T+0: Pill starts exiting - slides UP and fades */
+        .pill-view.exiting {
+            animation: slide-up-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+        }
+
+        /* T+200ms: Panel starts entering - slides UP from below */
+        .panel-view.entering {
+            animation: slide-up-in 300ms cubic-bezier(0, 0, 0.2, 1) forwards;
+        }
+
+        /* ===== COLLAPSE SEQUENCE (Reverse) ===== */
+        /* T+0: Panel starts exiting - slides DOWN and fades */
+        .panel-view.exiting {
+            animation: slide-down-out 150ms cubic-bezier(0.4, 0, 1, 1) forwards;
+        }
+
+        /* T+280ms: Container nearly collapsed, pill fades in quickly */
+        .pill-view.entering {
+            animation: pill-late-enter 200ms cubic-bezier(0, 0, 0.2, 1) forwards;
+        }
+
+        @keyframes slide-up-out {
+            from {
+                opacity: 1;
+                transform: translateY(0);
+            }
+            to {
+                opacity: 0;
+                transform: translateY(-16px);
+            }
+        }
+
+        @keyframes slide-down-out {
+            from {
+                opacity: 1;
+                transform: translateY(0);
+            }
+            to {
+                opacity: 0;
+                transform: translateY(16px);
+            }
+        }
+
+        @keyframes slide-up-in {
+            from {
+                opacity: 0;
+                transform: translateY(16px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes pill-late-enter {
+            from {
+                opacity: 0;
+                transform: translateY(-8px) scale(0.95);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        /* ============================================
+           PILL 视图 (收起状态)
+           ============================================ */
+
+        .pill {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            height: 44px;
+            padding: 0 22px;
+            cursor: pointer;
+            white-space: nowrap;
+            width: 280px;
+        }
+
+        .pill-dots {
+            display: flex;
+            gap: 7px;
+            align-items: center;
+        }
+
+        .status-dot {
+            width: 11px;
+            height: 11px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        .status-dot.running {
+            background: #22c55e;
+        }
+
+        .status-dot.waiting-approve {
+            background: #fbbf24;
+            animation: dot-pulse 1.5s ease-in-out infinite;
+        }
+
+        .status-dot.waiting-ask {
+            background: #a78bfa;
+            animation: dot-pulse 1.5s ease-in-out infinite;
+        }
+
+        @keyframes dot-pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.45; }
+        }
+
+        .pill-sep {
+            width: 1px;
+            height: 22px;
+            background: rgba(100, 200, 255, 0.15);
+        }
+
+        .pill-count {
+            font-size: 14px;
+            font-family: 'JetBrains Mono', 'Consolas', monospace;
+            color: #ccd6f6;
+        }
+
+        .pill-urgent {
+            background: #fbbf24;
+            color: #0a0a1c;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 2px 7px;
+            min-width: 20px;
+            text-align: center;
+        }
+
+        /* ============================================
+           PANEL 视图 (展开状态)
+           ============================================ */
+
+        .panel {
+            width: 100%;
+            overflow: hidden;
+        }
+
+        /* 会话行 */
+        .session-row {
+            display: flex;
+            flex-direction: column;
+            border-bottom: 1px solid rgba(100, 200, 255, 0.1);
+        }
+
+        .session-row:last-child {
+            border-bottom: none;
+        }
+
+        .session-row-header {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 14px 20px;
+            cursor: pointer;
+            border-left: 3px solid transparent;
+            transition: background 150ms ease, border-color 150ms ease;
+        }
+
+        .session-row-header:hover {
+            background: rgba(100, 200, 255, 0.09);
+            border-left-color: rgba(100, 200, 255, 0.5);
+        }
+
+        .session-info {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+        }
+
+        .session-name {
+            font-size: 14px;
+            font-family: 'JetBrains Mono', 'Consolas', monospace;
+            color: #ccd6f6;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .session-sub {
+            font-size: 12px;
+            color: #5a6688;
+            margin-top: 3px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .session-sub.warn {
+            color: #fbbf24;
+            font-weight: 600;
+        }
+
+        .session-sub.ask {
+            color: #a78bfa;
+            font-weight: 600;
+        }
+
+        /* Approve Block */
+        .approve-block {
+            margin: 0 20px 14px 46px;
+            border-left: 2px solid rgba(251, 191, 36, 0.3);
+            padding-left: 12px;
+        }
+
+        .approve-content {
+            background: rgba(251, 191, 36, 0.04);
+            border: 1px solid rgba(251, 191, 36, 0.12);
+            border-radius: 6px;
+            padding: 10px 14px;
+            margin-bottom: 10px;
+            max-height: 100px;
+            overflow-y: auto;
+        }
+
+        .approve-tool-label {
+            font-size: 12px;
+            color: #5a6688;
+            margin-bottom: 4px;
+        }
+
+        .approve-file {
+            font-size: 14px;
+            font-family: 'JetBrains Mono', 'Consolas', monospace;
+            color: #ccd6f6;
+        }
+
+        .approve-desc {
+            font-size: 13px;
+            color: #8892b0;
+            margin-top: 4px;
+            line-height: 1.5;
+            word-break: break-all;
+        }
+
+        .approve-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .btn-deny {
+            padding: 6px 20px;
+            background: rgba(248, 113, 113, 0.1);
+            color: #f87171;
+            border: 1px solid rgba(248, 113, 113, 0.25);
+            border-radius: 5px;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 150ms ease;
+        }
+
+        .btn-deny:hover {
+            background: rgba(248, 113, 113, 0.2);
+        }
+
+        .btn-allow {
+            padding: 6px 20px;
+            background: rgba(74, 222, 128, 0.1);
+            color: #4ade80;
+            border: 1px solid rgba(74, 222, 128, 0.25);
+            border-radius: 5px;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 150ms ease;
+        }
+
+        .btn-allow:hover {
+            background: rgba(74, 222, 128, 0.2);
+        }
+
+        /* Ask Block */
+        .ask-block {
+            margin: 0 20px 14px 46px;
+            border-left: 2px solid rgba(167, 139, 250, 0.3);
+            padding-left: 12px;
+        }
+
+        .ask-question {
+            font-size: 14px;
+            color: #ccd6f6;
+            margin-bottom: 10px;
+            line-height: 1.5;
+        }
+
+        .ask-options {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .ask-option-btn {
+            padding: 6px 14px;
+            background: rgba(167, 139, 250, 0.1);
+            border: 1px solid rgba(167, 139, 250, 0.3);
+            border-radius: 8px;
+            font-size: 13px;
+            color: #ccd6f6;
+            cursor: pointer;
+            transition: all 150ms ease;
+        }
+
+        .ask-option-btn:hover {
+            background: rgba(167, 139, 250, 0.2);
+            border-color: rgba(167, 139, 250, 0.5);
+            transform: translateY(-1px);
+        }
+
+        .ask-option-btn:active {
+            transform: translateY(0);
+        }
+
+        .ask-terminal-hint {
+            font-size: 12px;
+            color: #5a6688;
+            font-style: italic;
+        }
+
+        /* Idle hint */
+        .session-idle-hint {
+            margin: 0 20px 12px 46px;
+            font-size: 13px;
+            color: #4ade80;
+            font-weight: 500;
+        }
+
+        /* Toast */
+        .toast {
+            position: fixed;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(20, 20, 40, 0.95);
+            border: 1px solid rgba(100, 200, 255, 0.2);
+            border-radius: 10px;
+            padding: 8px 18px;
+            font-size: 14px;
+            color: #ccd6f6;
+            white-space: nowrap;
+            pointer-events: none;
+            animation: toast-in 0.2s ease;
+            z-index: 1000;
+        }
+
+        @keyframes toast-in {
+            from { opacity: 0; transform: translateX(-50%) translateY(4px); }
+            to { opacity: 1; transform: translateX(-50%) translateY(0); }
+        }
+
+        /* 功能模块展示 */
+        .features {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+            margin-top: 60px;
+            width: 90%;
+            max-width: 1000px;
+        }
+
+        .feature-card {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 16px;
+            padding: 24px;
+            text-align: center;
+            transition: all 0.3s ease;
+        }
+
+        .feature-card:hover {
+            background: rgba(255, 255, 255, 0.04);
+            transform: translateY(-4px);
+            border-color: rgba(100, 200, 255, 0.3);
+        }
+
+        .feature-icon {
+            width: 48px;
+            height: 48px;
+            margin: 0 auto 16px;
+            background: linear-gradient(135deg, rgba(100, 200, 255, 0.2), rgba(100, 200, 255, 0.05));
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+        }
+
+        .feature-title {
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: #ccd6f6;
+        }
+
+        .feature-desc {
+            font-size: 12px;
+            color: #8892b0;
+            line-height: 1.5;
+        }
+
+        /* 底部品牌 */
+        .brand {
+            margin-top: 60px;
+            text-align: center;
+        }
+
+        .brand-name {
+            font-size: 24px;
+            font-weight: 700;
+            background: linear-gradient(135deg, #fff, rgba(255, 255, 255, 0.6));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 8px;
+        }
+
+        .brand-tagline {
+            font-size: 14px;
+            color: rgba(255, 255, 255, 0.4);
+        }
+
+        /* ============================================
+           模拟 Windows Terminal 窗口
+           ============================================ */
+
+        .terminal-window {
+            position: absolute;
+            top: 80px;
+            left: 80px;
+            width: 520px;
+            height: 320px;
+            background: #0c0c0c;
+            border-radius: 8px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+            overflow: hidden;
+            opacity: 0;
+            transform: scale(0.95) translateY(10px);
+            pointer-events: none;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 100;
+        }
+
+        .terminal-window.active {
+            opacity: 1;
+            transform: scale(1) translateY(0);
+            pointer-events: auto;
+        }
+
+        .terminal-window.minimized {
+            opacity: 0;
+            transform: scale(0.8) translateY(50px);
+            pointer-events: none;
+        }
+
+        /* Terminal 标题栏 */
+        .terminal-header {
+            height: 32px;
+            background: #1f1f1f;
+            display: flex;
+            align-items: center;
+            padding: 0 12px;
+            border-bottom: 1px solid #333;
+        }
+
+        .terminal-tabs {
+            display: flex;
+            gap: 4px;
+            flex: 1;
+        }
+
+        .terminal-tab {
+            padding: 4px 12px;
+            background: #2d2d2d;
+            border-radius: 4px 4px 0 0;
+            font-size: 12px;
+            color: #ccc;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            max-width: 140px;
+        }
+
+        .terminal-tab.active {
+            background: #0c0c0c;
+            color: #fff;
+        }
+
+        .terminal-tab-icon {
+            width: 14px;
+            height: 14px;
+            background: #4a9eff;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 8px;
+        }
+
+        .terminal-tab-text {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .terminal-controls {
+            display: flex;
+            gap: 8px;
+        }
+
+        .terminal-btn {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        .terminal-btn.min { background: #fbbf24; }
+        .terminal-btn.max { background: #22c55e; }
+        .terminal-btn.close { background: #ef4444; }
+
+        /* Terminal 内容区 */
+        .terminal-content {
+            padding: 12px 16px;
+            font-family: 'JetBrains Mono', 'Consolas', 'Courier New', monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #ccc;
+            overflow-y: auto;
+            height: calc(100% - 32px);
+        }
+
+        .terminal-line {
+            margin-bottom: 4px;
+        }
+
+        .terminal-prompt {
+            color: #4ade80;
+        }
+
+        .terminal-prompt-user {
+            color: #4a9eff;
+        }
+
+        .terminal-command {
+            color: #fff;
+        }
+
+        .terminal-output {
+            color: #aaa;
+            margin-left: 0;
+        }
+
+        .terminal-claude-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(217, 119, 87, 0.2);
+            border: 1px solid rgba(217, 119, 87, 0.3);
+            border-radius: 4px;
+            padding: 2px 8px;
+            font-size: 11px;
+            color: #d97757;
+            margin-bottom: 8px;
+        }
+
+        .terminal-cursor {
+            display: inline-block;
+            width: 8px;
+            height: 16px;
+            background: #4ade80;
+            animation: cursor-blink 1s infinite;
+            vertical-align: middle;
+            margin-left: 2px;
+        }
+
+        @keyframes cursor-blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0; }
+        }
+
+        /* 窗口闪烁动画 - Jump 时 */
+        @keyframes window-flash {
+            0%, 100% { box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); }
+            50% { box-shadow: 0 20px 60px rgba(74, 158, 255, 0.4), 0 0 0 2px rgba(74, 158, 255, 0.3); }
+        }
+
+        .terminal-window.flashing {
+            animation: window-flash 0.6s ease;
+        }
+
+        /* ============================================
+           Claude Code 欢迎界面样式
+           ============================================ */
+
+        .terminal-content.claude-welcome {
+            padding: 0;
+            background: #1e1e1e;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 顶部标题 */
+        .claude-header {
+            padding: 12px 20px;
+            border-bottom: 1px solid #333;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .claude-title {
+            color: #d97757;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .claude-version {
+            color: #666;
+            font-size: 12px;
+        }
+
+        /* 主内容区 */
+        .claude-main {
+            display: flex;
+            flex: 1;
+            padding: 24px 20px;
+            gap: 40px;
+        }
+
+        .claude-left {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+            min-width: 140px;
+        }
+
+        .claude-welcome-text {
+            color: #fff;
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .claude-pixel-icon {
+            width: 64px;
+            height: 64px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(217, 119, 87, 0.1);
+            border-radius: 8px;
+        }
+
+        .claude-right {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+        }
+
+        .claude-section {
+            border-left: 2px solid #d97757;
+            padding-left: 16px;
+        }
+
+        .claude-section-title {
+            color: #d97757;
+            font-size: 13px;
+            font-weight: 600;
+            margin-bottom: 8px;
+        }
+
+        .claude-section-content {
+            color: #ccc;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+
+        .claude-section-content.muted {
+            color: #666;
+        }
+
+        .claude-code {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'JetBrains Mono', 'Consolas', monospace;
+            font-size: 12px;
+        }
+
+        /* 最近项目 */
+        .claude-recent {
+            padding: 12px 20px;
+            border-top: 1px solid #333;
+        }
+
+        .claude-recent-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #888;
+            font-size: 12px;
+        }
+
+        .claude-recent-name {
+            color: #aaa;
+        }
+
+        .claude-recent-sep {
+            color: #666;
+        }
+
+        .claude-recent-path {
+            color: #666;
+        }
+
+        /* 输入框区域 */
+        .claude-input-area {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 20px;
+            border-top: 1px solid #333;
+            background: #1e1e1e;
+        }
+
+        .claude-input-prompt {
+            color: #4ade80;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .claude-input-text {
+            color: #888;
+            font-size: 13px;
+            flex: 1;
+        }
+
+        .claude-input-cursor {
+            width: 8px;
+            height: 18px;
+            background: #4ade80;
+            animation: cursor-blink 1s infinite;
+        }
+
+        @keyframes cursor-blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0; }
+        }
+
+        /* 响应式 */
+        @media (max-width: 768px) {
+            .features {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .desktop-area {
+                height: 500px;
+            }
+
+            .vibe-island-container.expanded {
+                width: 360px;
+            }
+
+            .terminal-window {
+                width: 320px;
+                height: 240px;
+                left: 20px;
+                top: 60px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="god-ray"></div>
+
+    <div class="container">
+        <!-- Windows 桌面区域 -->
+        <div class="desktop-area">
+            <!-- win-notchi 悬浮窗 -->
+            <div class="vibe-island-container" id="win-notchi">
+                <div class="content-inner">
+                    <!-- Panel 视图 (展开时显示) -->
+                    <div class="content-view panel-view hidden" id="panelView">
+                        <div class="panel">
+                            <!-- Session 1: Running -->
+                            <div class="session-row">
+                                <div class="session-row-header" onclick="handleJump('feat_invoice_flow')">
+                                    <div class="pill-dots">
+                                        <div class="status-dot running"></div>
+                                    </div>
+                                    <div class="session-info">
+                                        <div class="session-name">feat_invoice_flow</div>
+                                        <div class="session-sub">Windows Terminal · 12m · Click to jump for more detail</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Session 2: WaitingApprove -->
+                            <div class="session-row">
+                                <div class="session-row-header">
+                                    <div class="pill-dots">
+                                        <div class="status-dot waiting-approve"></div>
+                                    </div>
+                                    <div class="session-info">
+                                        <div class="session-name">deploy_script</div>
+                                        <div class="session-sub warn">Waiting for approval</div>
+                                    </div>
+                                </div>
+                                <div class="approve-block">
+                                    <div class="approve-content">
+                                        <div class="approve-tool-label">Tool: Edit</div>
+                                        <div class="approve-file">src/components/InvoiceForm.tsx</div>
+                                        <div class="approve-desc">Allow editing this file?</div>
+                                    </div>
+                                    <div class="approve-actions">
+                                        <button class="btn-deny" onclick="handleDeny()">Deny ⌘N</button>
+                                        <button class="btn-allow" onclick="handleAllow()">Allow ⌘Y</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Session 3: WaitingAsk -->
+                            <div class="session-row">
+                                <div class="session-row-header">
+                                    <div class="pill-dots">
+                                        <div class="status-dot waiting-ask"></div>
+                                    </div>
+                                    <div class="session-info">
+                                        <div class="session-name">api_client</div>
+                                        <div class="session-sub ask">Question pending</div>
+                                    </div>
+                                </div>
+                                <div class="ask-block">
+                                    <div class="ask-question">Which HTTP client to use?</div>
+                                    <div class="ask-options">
+                                        <button class="ask-option-btn" onclick="handleAsk('axios')">axios</button>
+                                        <button class="ask-option-btn" onclick="handleAsk('fetch')">fetch</button>
+                                        <button class="ask-option-btn" onclick="handleAsk('got')">got</button>
+                                    </div>
+                                    <div class="ask-terminal-hint">Click to answer</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pill 视图 (收起时显示) -->
+                    <div class="content-view pill-view" id="pillView">
+                        <div class="pill" onclick="expand()">
+                            <div class="pill-dots">
+                                <div class="status-dot running"></div>
+                                <div class="status-dot waiting-approve"></div>
+                                <div class="status-dot waiting-ask"></div>
+                            </div>
+                            <div class="pill-sep"></div>
+                            <span class="pill-count">3 sessions</span>
+                            <span class="pill-urgent">2</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 模拟 Windows Terminal 窗口 - Claude Code 欢迎界面 -->
+            <div class="terminal-window" id="terminalWindow">
+                <div class="terminal-header">
+                    <div class="terminal-tabs">
+                        <div class="terminal-tab active">
+                            <div class="terminal-tab-icon" style="background: #d97757;">🤖</div>
+                            <span class="terminal-tab-text">feat_invoice_flow</span>
+                        </div>
+                    </div>
+                    <div class="terminal-controls">
+                        <div class="terminal-btn min" onclick="minimizeTerminal()"></div>
+                        <div class="terminal-btn max"></div>
+                        <div class="terminal-btn close" onclick="closeTerminal()"></div>
+                    </div>
+                </div>
+                <div class="terminal-content claude-welcome">
+                    <!-- Claude Code 标题 -->
+                    <div class="claude-header">
+                        <span class="claude-title">Claude Code</span>
+                        <span class="claude-version">v2.1.96</span>
+                    </div>
+
+                    <!-- 主内容区 -->
+                    <div class="claude-main">
+                        <!-- 左侧：欢迎和图标 -->
+                        <div class="claude-left">
+                            <div class="claude-welcome-text">Welcome back!</div>
+                            <div class="claude-pixel-icon">
+                                <svg viewBox="0 0 32 32" width="48" height="48">
+                                    <!-- 像素风格 Claude 图标 -->
+                                    <rect x="8" y="4" width="16" height="4" fill="#d97757"/>
+                                    <rect x="4" y="8" width="24" height="4" fill="#d97757"/>
+                                    <rect x="4" y="12" width="8" height="4" fill="#d97757"/>
+                                    <rect x="20" y="12" width="8" height="4" fill="#d97757"/>
+                                    <rect x="4" y="16" width="24" height="4" fill="#d97757"/>
+                                    <rect x="4" y="20" width="8" height="4" fill="#d97757"/>
+                                    <rect x="20" y="20" width="8" height="4" fill="#d97757"/>
+                                    <rect x="8" y="24" width="16" height="4" fill="#d97757"/>
+                                </svg>
+                            </div>
+                        </div>
+
+                        <!-- 右侧：提示和最近活动 -->
+                        <div class="claude-right">
+                            <div class="claude-section">
+                                <div class="claude-section-title">Tips for getting started</div>
+                                <div class="claude-section-content">
+                                    Run <span class="claude-code">/init</span> to create a CLAUDE.md file with instructions for Claude
+                                </div>
+                            </div>
+
+                            <div class="claude-section">
+                                <div class="claude-section-title">Recent activity</div>
+                                <div class="claude-section-content muted">
+                                    No recent activity
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 最近项目 -->
+                    <div class="claude-recent">
+                        <div class="claude-recent-item">
+                            <span class="claude-recent-name">kimi-for-coding with high eff...</span>
+                            <span class="claude-recent-sep">·</span>
+                            <span class="claude-recent-path">D:\Desktop\workspace\groupbuy\Application</span>
+                        </div>
+                    </div>
+
+                    <!-- 输入框 -->
+                    <div class="claude-input-area">
+                        <div class="claude-input-prompt">❯</div>
+                        <div class="claude-input-text">Try "create a util logging.py that..."</div>
+                        <div class="claude-input-cursor"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Windows 任务栏 -->
+            <div class="taskbar">
+                <div class="taskbar-start"></div>
+                <div class="taskbar-icons">
+                    <div class="taskbar-icon">🗔</div>
+                    <div class="taskbar-icon">📁</div>
+                    <div class="taskbar-icon">🌐</div>
+                    <div class="taskbar-icon">💻</div>
+                </div>
+                <div class="taskbar-time" id="clock">12:00</div>
+            </div>
+        </div>
+
+        <!-- 功能模块 -->
+        <div class="features">
+            <div class="feature-card">
+                <div class="feature-icon">📊</div>
+                <div class="feature-title">Monitor</div>
+                <div class="feature-desc">实时监控所有 Claude Code 会话状态，一目了然</div>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">✅</div>
+                <div class="feature-title">Approve</div>
+                <div class="feature-desc">GUI 界面一键处理权限请求，告别终端等待</div>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">💬</div>
+                <div class="feature-title">Ask</div>
+                <div class="feature-desc">可视化回答 AskUserQuestion 提示，点击即可响应</div>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">🎯</div>
+                <div class="feature-title">Jump</div>
+                <div class="feature-desc">点击会话跳转到对应窗口，支持 Windows Terminal 和 VSCode/Cursor 编辑器</div>
+            </div>
+        </div>
+
+        <!-- 品牌 -->
+        <div class="brand">
+            <div class="brand-name">win-notchi</div>
+            <div class="brand-tagline">Claude Code Session Monitor</div>
+        </div>
+    </div>
+
+    <script>
+        // 状态管理
+        let expanded = false;
+        let showPanel = false;
+        let hasPending = false; // 默认 false，演示时鼠标移开可以收起
+
+        // 定时器
+        let collapseTimer = null;
+        let fadeTimer = null;
+        let pillShowTimer = null;
+
+        const CONTENT_FADE_MS = 150;
+        const PILL_H = 52;
+        const ROW_H = 76;
+        const APPROVE_H = 160;
+        const ASK_H = 140;
+
+        // 计算面板高度
+        function calcPanelHeight() {
+            // 3 sessions: 1 running + 1 approve + 1 ask
+            return ROW_H * 3 + APPROVE_H + ASK_H;
+        }
+
+        // 清除所有定时器
+        function clearAllTimers() {
+            if (collapseTimer) { clearTimeout(collapseTimer); collapseTimer = null; }
+            if (fadeTimer) { clearTimeout(fadeTimer); fadeTimer = null; }
+            if (pillShowTimer) { clearTimeout(pillShowTimer); pillShowTimer = null; }
+        }
+
+        // 展开
+        function expand() {
+            clearAllTimers();
+            if (expanded) return;
+
+            const container = document.getElementById('win-notchi');
+            const panelView = document.getElementById('panelView');
+            const pillView = document.getElementById('pillView');
+
+            const h = calcPanelHeight();
+            container.style.setProperty('--panel-height', `${h}px`);
+
+            // Phase 1: 开始展开容器，pill 开始退出
+            container.classList.add('expanded');
+            pillView.classList.add('exiting');
+            expanded = true;
+
+            // Phase 2: pill 完全隐藏后，显示 panel 并开始进入动画
+            fadeTimer = setTimeout(() => {
+                fadeTimer = null;
+                pillView.classList.add('hidden');
+                pillView.classList.remove('exiting');
+
+                panelView.classList.remove('hidden');
+                panelView.classList.add('entering');
+                showPanel = true;
+
+                // Phase 3: panel 进入动画完成
+                setTimeout(() => {
+                    panelView.classList.remove('entering');
+                }, 300);
+            }, CONTENT_FADE_MS);
+        }
+
+        // 收起
+        function scheduleCollapse() {
+            if (hasPending) return; // 有 pending 时不收起
+
+            const container = document.getElementById('win-notchi');
+            const panelView = document.getElementById('panelView');
+            const pillView = document.getElementById('pillView');
+
+            // Phase 1: panel 开始退出
+            panelView.classList.add('exiting');
+
+            // Phase 2: panel 完全隐藏后，开始收缩容器
+            collapseTimer = setTimeout(() => {
+                collapseTimer = null;
+                panelView.classList.add('hidden');
+                panelView.classList.remove('exiting');
+                showPanel = false;
+
+                container.classList.remove('expanded');
+                expanded = false;
+
+                // Phase 3: 容器收缩到 80% 时，pill 开始淡入
+                pillShowTimer = setTimeout(() => {
+                    pillShowTimer = null;
+                    pillView.classList.remove('hidden');
+                    pillView.classList.add('entering');
+
+                    // Phase 4: pill 进入动画完成
+                    setTimeout(() => {
+                        pillView.classList.remove('entering');
+                    }, 200);
+                }, 280); // 80% of 350ms collapse transition
+            }, CONTENT_FADE_MS);
+        }
+
+        // 鼠标事件
+        document.getElementById('win-notchi').addEventListener('mouseenter', expand);
+        document.getElementById('win-notchi').addEventListener('mouseleave', scheduleCollapse);
+
+        // 处理按钮
+        function handleAllow() {
+            showToast('Allowed ✓');
+        }
+
+        function handleDeny() {
+            showToast('Denied ✗');
+        }
+
+        function handleAsk(answer) {
+            showToast(`Selected: ${answer}`);
+        }
+
+        function handleJump(session) {
+            const terminal = document.getElementById('terminalWindow');
+
+            // 如果窗口不存在或是关闭状态，显示它
+            if (!terminal.classList.contains('active')) {
+                terminal.classList.remove('minimized');
+                terminal.classList.add('active');
+                terminal.classList.add('flashing');
+
+                setTimeout(() => {
+                    terminal.classList.remove('flashing');
+                }, 600);
+            } else {
+                // 窗口已经在前台，闪烁提示
+                terminal.classList.add('flashing');
+                setTimeout(() => {
+                    terminal.classList.remove('flashing');
+                }, 600);
+            }
+
+            showToast(`Jumped to: ${session}`);
+        }
+
+        function minimizeTerminal() {
+            const terminal = document.getElementById('terminalWindow');
+            terminal.classList.remove('active');
+            terminal.classList.add('minimized');
+        }
+
+        function closeTerminal() {
+            const terminal = document.getElementById('terminalWindow');
+            terminal.classList.remove('active');
+            terminal.classList.add('minimized');
+        }
+
+        // Toast
+        let toastEl = null;
+        function showToast(msg) {
+            if (toastEl) toastEl.remove();
+            toastEl = document.createElement('div');
+            toastEl.className = 'toast';
+            toastEl.textContent = msg;
+            document.body.appendChild(toastEl);
+            setTimeout(() => {
+                if (toastEl) {
+                    toastEl.remove();
+                    toastEl = null;
+                }
+            }, 3000);
+        }
+
+        // 更新时钟
+        function updateClock() {
+            const now = new Date();
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            document.getElementById('clock').textContent = `${hours}:${minutes}`;
+        }
+        updateClock();
+        setInterval(updateClock, 1000);
+
+        // 初始化：设置正确的高度
+        document.getElementById('win-notchi').style.setProperty('--panel-height', `${calcPanelHeight()}px`);
+
+        // 自动演示：5秒后展开展示效果
+        setTimeout(() => {
+            if (!expanded) expand();
+        }, 1500);
+    </script>
+</body>
+</html>
