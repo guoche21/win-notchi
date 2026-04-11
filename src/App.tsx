@@ -11,6 +11,7 @@ const PANEL_W = 580;
 const ROW_H = 76;
 const APPROVE_H = 160;
 const ASK_H = 170;
+const FOOTER_H = 36; // quit button footer
 
 const CONTENT_FADE_MS = 150;   // content opacity transition — must match CSS
 // Extra padding so the window is always big enough; avoids resize-on-expand flicker
@@ -23,7 +24,7 @@ function calcPanelHeight(sessions: SessionState[]): number {
     if (s.status === 'WaitingApprove') h += APPROVE_H;
     if (s.status === 'WaitingAsk') h += ASK_H + (s.pending?.options.length ?? 0) * 40;
   }
-  return Math.max(h, ROW_H);
+  return Math.max(h, ROW_H) + FOOTER_H;
 }
 
 export default function App() {
@@ -187,6 +188,10 @@ export default function App() {
     await jumpToSession(session_id).catch((e) => showToast(`Jump failed: ${e}`));
   };
 
+  const handleQuit = () => {
+    invoke('quit_app').catch(console.error);
+  };
+
   // CSS variable for expanded panel height
   const containerStyle = expanded ? { '--panel-height': `${containerH}px` } as React.CSSProperties : undefined;
 
@@ -206,6 +211,7 @@ export default function App() {
               onApprove={handleApprove}
               onAnswer={handleAnswer}
               onJump={handleJump}
+              onQuit={handleQuit}
               highlightSessionId={justFinishedId}
             />
           </div>

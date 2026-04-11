@@ -23,6 +23,7 @@ pub fn run() {
             commands::resize_window,
             commands::get_sessions,
             commands::set_window_shape,
+            commands::quit_app,
         ])
         .setup(move |app| {
             let store = app.state::<store::SharedStore>().inner().clone();

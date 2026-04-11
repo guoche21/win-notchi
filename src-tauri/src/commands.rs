@@ -89,6 +89,16 @@ pub async fn get_sessions(store: State<'_, SharedStore>) -> Result<Vec<SessionSt
     Ok(store.lock().await.snapshot())
 }
 
+/// Quit the application: remove hooks from settings.json then exit.
+/// Same behavior as the tray icon "退出" menu item.
+#[tauri::command]
+pub fn quit_app(app: tauri::AppHandle) {
+    if let Err(e) = crate::settings::remove_hooks() {
+        eprintln!("[quit] Failed to remove hooks: {}", e);
+    }
+    app.exit(0);
+}
+
 /// Reapply window flags to ensure frameless appearance (no title bar)
 #[cfg(target_os = "windows")]
 pub fn ensure_window_flags(hwnd: windows::Win32::Foundation::HWND) {
