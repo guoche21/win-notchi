@@ -23,7 +23,7 @@ fn read_session_file_raw(path: &std::path::Path) -> Option<(u32, HashMap<String,
 
 /// Write default name to session file if not present.
 /// Returns true if written.
-fn ensure_session_name(path: &std::path::Path, session_id: &str, cwd: &str) -> bool {
+fn ensure_session_name(path: &std::path::Path, _session_id: &str, cwd: &str) -> bool {
     let (pid, mut json) = match read_session_file_raw(path) {
         Some(v) => v,
         None => return false,
@@ -34,13 +34,12 @@ fn ensure_session_name(path: &std::path::Path, session_id: &str, cwd: &str) -> b
         return false;
     }
 
-    // Generate name: cwd_last_segment + "-" + session_id_prefix (first 6 chars)
-    let cwd_name = cwd.split(['/', '\\'])
+    // Generate name: cwd last path segment only
+    let default_name = cwd.split(['/', '\\'])
         .filter(|s| !s.is_empty())
         .last()
-        .unwrap_or("session");
-    let session_prefix = &session_id[..session_id.len().min(6)];
-    let default_name = format!("{}-{}", cwd_name, session_prefix);
+        .unwrap_or("session")
+        .to_string();
 
     // Update json and write back
     json.insert("name".to_string(), serde_json::Value::String(default_name.clone()));

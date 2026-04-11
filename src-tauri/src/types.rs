@@ -40,6 +40,7 @@ pub struct SessionState {
     pub tab_title: Option<String>, // WT tab title set at SessionStart (used for jump)
     pub terminal_type: TerminalType, // Source terminal (WT, VSCode, etc.)
     pub host_pid: Option<u32>, // PID of the host process (code.exe / wt.exe / mintty.exe)
+    pub openconsole_pid: Option<u32>, // PID of OpenConsole.exe bridge (WT only, for tab index lookup)
     pub status: SessionStatus,
     pub current_tool: Option<String>,
     pub elapsed_secs: u64,

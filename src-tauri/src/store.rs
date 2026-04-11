@@ -47,8 +47,8 @@ impl SessionStore {
                     .to_string()
             });
 
-        // Always run process detection to get host_pid (file doesn't contain it)
-        let (detected_type, host_pid) = detect_terminal_type(pid);
+        // Always run process detection to get host_pid and openconsole_pid (file doesn't contain them)
+        let (detected_type, host_pid, openconsole_pid) = detect_terminal_type(pid);
 
         // Determine terminal type: prefer session file value, fallback to process detection
         let terminal_type = if let Some(tt) = terminal_type_from_file {
@@ -80,6 +80,7 @@ impl SessionStore {
             tab_title: None,
             terminal_type,
             host_pid,
+            openconsole_pid,
             status: SessionStatus::Idle,
             current_tool: None,
             elapsed_secs: 0,
