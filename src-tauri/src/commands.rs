@@ -99,6 +99,13 @@ pub fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// Hide the floating window.
+/// Same behavior as the tray icon "显示/隐藏" menu item when visible.
+#[tauri::command]
+pub fn hide_window(window: WebviewWindow) {
+    let _ = window.hide();
+}
+
 /// Reapply window flags to ensure frameless appearance (no title bar)
 #[cfg(target_os = "windows")]
 pub fn ensure_window_flags(hwnd: windows::Win32::Foundation::HWND) {

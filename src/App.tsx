@@ -192,6 +192,10 @@ export default function App() {
     invoke('quit_app').catch(console.error);
   };
 
+  const handleHide = () => {
+    invoke('hide_window').catch(console.error);
+  };
+
   // CSS variable for expanded panel height
   const containerStyle = expanded ? { '--panel-height': `${containerH}px` } as React.CSSProperties : undefined;
 
@@ -212,6 +216,7 @@ export default function App() {
               onAnswer={handleAnswer}
               onJump={handleJump}
               onQuit={handleQuit}
+              onHide={handleHide}
               highlightSessionId={justFinishedId}
             />
           </div>

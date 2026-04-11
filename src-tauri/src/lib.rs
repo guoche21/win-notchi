@@ -24,6 +24,7 @@ pub fn run() {
             commands::get_sessions,
             commands::set_window_shape,
             commands::quit_app,
+            commands::hide_window,
         ])
         .setup(move |app| {
             let store = app.state::<store::SharedStore>().inner().clone();
