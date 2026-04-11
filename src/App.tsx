@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
-import type { SessionState } from './types';
+import type { SessionState, PermissionSuggestion } from './types';
 import { Pill } from './components/Pill';
 import { SessionPanel } from './components/SessionPanel';
 import { useSessions } from './hooks/useSessions';
@@ -17,11 +17,17 @@ const CONTENT_FADE_MS = 150;   // content opacity transition — must match CSS
 // Extra padding so the window is always big enough; avoids resize-on-expand flicker
 const WINDOW_H_PAD = 40;
 
+const SUGGESTION_BTN_H = 38;  // per suggestion button (height + gap)
+const SUGGESTIONS_GAP_H = 10; // margin-bottom of .approve-suggestions container
+
 function calcPanelHeight(sessions: SessionState[]): number {
   let h = 0;
   for (const s of sessions) {
     h += ROW_H;
-    if (s.status === 'WaitingApprove') h += APPROVE_H;
+    if (s.status === 'WaitingApprove') {
+      const suggCount = s.pending?.suggestions?.length ?? 0;
+      h += APPROVE_H + (suggCount > 0 ? suggCount * SUGGESTION_BTN_H + SUGGESTIONS_GAP_H : 0);
+    }
     if (s.status === 'WaitingAsk') h += ASK_H + (s.pending?.options.length ?? 0) * 40;
   }
   return Math.max(h, ROW_H) + FOOTER_H;
@@ -43,6 +49,10 @@ export default function App() {
 
   const [toast, setToast] = useState<string | null>(null);
   const collapseTimer = useRef<number | null>(null);
+  // Tracks whether the previous sessions snapshot had pending sessions.
+  // Used to detect the pending→resolved transition regardless of who resolved it
+  // (panel button click OR user answering in the terminal).
+  const prevHadPendingRef = useRef(false);
   const fadeTimer = useRef<number | null>(null);
   const resizeTimer = useRef<number | null>(null);
   const autoCollapseTimer = useRef<number | null>(null);
@@ -152,6 +162,22 @@ export default function App() {
     if (hasPending && !expanded) expand();
   }, [sessions, expand]);
 
+  // Auto-collapse when pending sessions resolve — works whether the user clicked
+  // a panel button OR answered in the terminal.
+  // Reads sessions AFTER the update lands, so the hasPending guard in
+  // scheduleCollapse always sees the correct (cleared) state.
+  useEffect(() => {
+    const hasPending = sessions.some(
+      s => s.status === 'WaitingApprove' || s.status === 'WaitingAsk'
+    );
+    const justResolved = prevHadPendingRef.current && !hasPending;
+    prevHadPendingRef.current = hasPending;
+
+    if (justResolved && expanded) {
+      scheduleCollapse();
+    }
+  }, [sessions, expanded, scheduleCollapse]);
+
   // Auto-expand when Claude finishes; collapse after 10s if user never hovered
   useEffect(() => {
     const unlistenPromise = listen<string>('session-finished', (event) => {
@@ -172,8 +198,8 @@ export default function App() {
     setTimeout(() => setToast(null), 4000);
   };
 
-  const handleApprove = async (session_id: string, decision: string) => {
-    await respondToHook(session_id, decision).catch(console.error);
+  const handleApprove = async (session_id: string, decision: string, updatedPermissions?: PermissionSuggestion[]) => {
+    await respondToHook(session_id, decision, updatedPermissions).catch(console.error);
     // Trigger collapse after responding — pending state cleared, panel should shrink
     scheduleCollapse();
   };
