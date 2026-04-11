@@ -225,10 +225,16 @@ html, body, #root {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Running: tool name + elapsed — Apple green */
+.session-sub.running { color: #30d158; }
+/* WaitingApprove: Apple orange/amber */
 .session-sub.warn { color: #ff9f0a; font-weight: 500; }
-.session-sub.ask  { color: rgba(255, 255, 255, 0.60); }
-.session-sub.idle-hint { color: rgba(255, 255, 255, 0.50); }
-.session-sub.done-hint { color: #30d158; }
+/* WaitingAsk: Apple purple */
+.session-sub.ask  { color: #bf5af2; }
+/* Idle hint (just finished) */
+.session-sub.idle-hint { color: rgba(255, 255, 255, 0.45); }
+/* Done highlight: Apple green */
+.session-sub.done-hint { color: #30d158; font-weight: 500; }
 
 /* ── Approve Block ── */
 .approve-block {

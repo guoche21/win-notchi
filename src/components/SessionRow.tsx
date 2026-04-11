@@ -17,7 +17,7 @@ function statusLabel(session: SessionState, highlight?: boolean): { text: string
         text: session.current_tool
           ? `${session.current_tool} · ${formatElapsed(session.elapsed_secs)}`
           : `Running · ${formatElapsed(session.elapsed_secs)}`,
-        className: '',
+        className: 'running',
       };
     case 'WaitingApprove':
       return { text: '⚡ Permission Request', className: 'warn' };
