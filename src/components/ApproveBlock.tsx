@@ -1,4 +1,4 @@
-import { getSuggestionLabel, type PendingInfo, type PermissionSuggestion } from '../types';
+import { getSuggestionPrimary, getSuggestionSecondary, type PendingInfo, type PermissionSuggestion } from '../types';
 
 interface ApproveBlockProps {
   pending: PendingInfo;
@@ -12,34 +12,27 @@ export function ApproveBlock({ pending, onAllow, onDeny }: ApproveBlockProps) {
   return (
     <div className="approve-block">
       <div className="approve-content">
-        <div className="approve-tool-label">
-          Tool: {pending.tool_name ?? 'Unknown'}
-        </div>
+        <div className="approve-tool-label">Tool: {pending.tool_name ?? 'Unknown'}</div>
         {pending.description && (
           <div className="approve-desc">{pending.description}</div>
         )}
       </div>
 
-      {suggestions.length > 0 && (
-        <div className="approve-suggestions">
-          {suggestions.map((s, i) => (
-            <button
-              key={i}
-              className="btn-suggestion"
-              onClick={() => onAllow([s])}
-              title={JSON.stringify(s, null, 2)}
-            >
-              {getSuggestionLabel(s)}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="approve-actions">
-        <button className="btn-deny" onClick={onDeny}>Deny</button>
-        <button className="btn-allow" onClick={() => onAllow()}>
-          {suggestions.length > 0 ? 'Allow Once' : 'Allow'}
+      <div className="approve-options">
+        {suggestions.map((s, i) => (
+          <button key={i} className="approve-option-btn" onClick={() => onAllow([s])}>
+            <span className="approve-option-label">{getSuggestionPrimary(s)}</span>
+            <span className="approve-option-desc">{getSuggestionSecondary(s)}</span>
+          </button>
+        ))}
+        <button className="approve-option-btn approve-allow-once" onClick={() => onAllow()}>
+          <span className="approve-option-label">Allow once</span>
+          <span className="approve-option-desc">One-time, no setting change</span>
         </button>
+      </div>
+
+      <div className="approve-deny-row">
+        <span className="approve-deny-hint" onClick={onDeny}>✕ Deny</span>
       </div>
     </div>
   );

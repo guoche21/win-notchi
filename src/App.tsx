@@ -9,7 +9,8 @@ import { useSessions } from './hooks/useSessions';
 const PILL_H = 52;
 const PANEL_W = 580;
 const ROW_H = 77;   // 76px header (height: 76px in CSS) + 1px border-bottom
-const APPROVE_H = 160;
+const APPROVE_H = 180;         // content block + Allow once btn + Deny hint + margins
+const SUGGESTION_BTN_H = 54;  // per suggestion button (two-line height + gap)
 const ASK_H = 170;
 const FOOTER_H = 33; // 1px borderTop + 6px pad + ~20px button + 6px pad
 
@@ -17,16 +18,13 @@ const CONTENT_FADE_MS = 150;   // content opacity transition — must match CSS
 // Extra padding so the window is always big enough; avoids resize-on-expand flicker
 const WINDOW_H_PAD = 40;
 
-const SUGGESTION_BTN_H = 38;  // per suggestion button (height + gap)
-const SUGGESTIONS_GAP_H = 10; // margin-bottom of .approve-suggestions container
-
 function calcPanelHeight(sessions: SessionState[]): number {
   let h = 0;
   for (const s of sessions) {
     h += ROW_H;
     if (s.status === 'WaitingApprove') {
       const suggCount = s.pending?.suggestions?.length ?? 0;
-      h += APPROVE_H + (suggCount > 0 ? suggCount * SUGGESTION_BTN_H + SUGGESTIONS_GAP_H : 0);
+      h += APPROVE_H + suggCount * SUGGESTION_BTN_H;
     }
     if (s.status === 'WaitingAsk') h += ASK_H + (s.pending?.options.length ?? 0) * 40;
   }
@@ -199,8 +197,8 @@ export default function App() {
   };
 
   const handleApprove = async (session_id: string, decision: string, updatedPermissions?: PermissionSuggestion[]) => {
-    await respondToHook(session_id, decision, updatedPermissions).catch(console.error);
-    // Trigger collapse after responding — pending state cleared, panel should shrink
+    await respondToHook(session_id, decision, updatedPermissions)
+      .catch((e) => showToast(`Approve failed: ${e}`));
     scheduleCollapse();
   };
 

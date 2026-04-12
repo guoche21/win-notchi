@@ -43,41 +43,52 @@ export function buildUpdatedInput(
   return { questions: questionsPayload, answers };
 }
 
-/** Generate a human-readable label for a permission suggestion button. */
-export function getSuggestionLabel(s: PermissionSuggestion): string {
+/** Primary action word derived from the suggestion's behavior field. */
+export function getSuggestionPrimary(s: PermissionSuggestion): string {
+  switch (s.behavior) {
+    case 'allow': return 'Allow';
+    case 'deny': return 'Deny';
+    case 'ask': return 'Ask';
+    default:
+      if (s.type === 'removeRules' || s.type === 'removeDirectories') return 'Remove';
+      return 'Apply';
+  }
+}
+
+/** Secondary description: what this suggestion applies to. */
+export function getSuggestionSecondary(s: PermissionSuggestion): string {
   const dest = fmtDest(s.destination);
   switch (s.type) {
     case 'addRules':
     case 'replaceRules': {
-      const beh = fmtBehavior(s.behavior);
       const rule = s.rules?.length === 1 ? fmtRule(s.rules[0]) : `${s.rules?.length ?? 0} rules`;
-      return `${beh} ${rule} (${dest})`;
+      return `${rule} · ${dest}`;
     }
     case 'removeRules': {
       const rule = s.rules?.length === 1 ? fmtRule(s.rules[0]) : `${s.rules?.length ?? 0} rules`;
-      return `Remove rule: ${rule} (${dest})`;
+      return `${rule} · ${dest}`;
     }
     case 'setMode':
-      return `Set mode to "${s.mode}" (${dest})`;
+      return fmtModeDetail(s.mode, dest);
     case 'addDirectories': {
       const d = s.directories ?? [];
-      return `Add directory: ${d.length === 1 ? d[0] : `${d.length} dirs`} (${dest})`;
+      return `${d.length === 1 ? d[0] : `${d.length} dirs`} · ${dest}`;
     }
     case 'removeDirectories': {
       const d = s.directories ?? [];
-      return `Remove directory: ${d.length === 1 ? d[0] : `${d.length} dirs`} (${dest})`;
+      return `${d.length === 1 ? d[0] : `${d.length} dirs`} · ${dest}`;
     }
     default:
-      return `Apply setting (${dest})`;
+      return dest ?? '';
   }
 }
 
-function fmtBehavior(b?: string): string {
-  switch (b) {
-    case 'allow': return 'Always allow';
-    case 'deny': return 'Always deny';
-    case 'ask': return 'Always ask for';
-    default: return 'Apply rule for';
+function fmtModeDetail(mode?: string, dest?: string): string {
+  switch (mode) {
+    case 'acceptEdits': return `All edits · ${dest}`;
+    case 'bypassPermissions': return `Bypass all permissions · ${dest}`;
+    case 'autoApprove': return `Auto-approve all · ${dest}`;
+    default: return `${mode} · ${dest}`;
   }
 }
 
