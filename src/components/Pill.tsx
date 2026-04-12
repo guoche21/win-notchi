@@ -5,16 +5,23 @@ interface PillProps {
   onExpand: () => void;
 }
 
+const STATUS_PRIORITY = { WaitingApprove: 0, WaitingAsk: 1, Running: 2, Idle: 3 } as const;
+
 export function Pill({ sessions, onExpand }: PillProps) {
   const color = getPillColor(sessions);
   const approveCount = sessions.filter(s => s.status === 'WaitingApprove').length;
   const askCount = sessions.filter(s => s.status === 'WaitingAsk').length;
   const urgent = approveCount + askCount;
 
+  // Same priority order as SessionPanel so dots match panel rows positionally
+  const sorted = [...sessions].sort((a, b) =>
+    ((STATUS_PRIORITY[a.status] ?? 4) - (STATUS_PRIORITY[b.status] ?? 4))
+  );
+
   return (
     <div className="pill" onMouseEnter={onExpand} onClick={onExpand}>
       <div className="pill-dots">
-        {sessions.slice(0, 5).map(s => (
+        {sorted.slice(0, 5).map(s => (
           <span
             key={s.session_id}
             className="status-dot"
