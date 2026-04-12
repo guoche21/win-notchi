@@ -1,6 +1,22 @@
+import { useEffect, useState } from 'react';
 import { getStatusColor, type SessionState, type PermissionSuggestion } from '../types';
 import { ApproveBlock } from './ApproveBlock';
 import { AskBlock } from './AskBlock';
+
+/** Ticks every second, computing elapsed from started_at (Unix ms). */
+function useElapsedSecs(startedAtMs: number): number {
+  const [elapsed, setElapsed] = useState(() =>
+    Math.floor((Date.now() - startedAtMs) / 1000)
+  );
+  useEffect(() => {
+    const id = setInterval(
+      () => setElapsed(Math.floor((Date.now() - startedAtMs) / 1000)),
+      1000
+    );
+    return () => clearInterval(id);
+  }, [startedAtMs]);
+  return elapsed;
+}
 
 interface SessionRowProps {
   session: SessionState;
@@ -10,13 +26,13 @@ interface SessionRowProps {
   highlight?: boolean;
 }
 
-function statusLabel(session: SessionState, highlight?: boolean): { text: string; className: string } {
+function statusLabel(session: SessionState, highlight: boolean | undefined, elapsedSecs: number): { text: string; className: string } {
   switch (session.status) {
     case 'Running':
       return {
         text: session.current_tool
-          ? `${session.current_tool} · ${formatElapsed(session.elapsed_secs)}`
-          : `Running · ${formatElapsed(session.elapsed_secs)}`,
+          ? `${session.current_tool} · ${formatElapsed(elapsedSecs)}`
+          : `Running · ${formatElapsed(elapsedSecs)}`,
         className: 'running',
       };
     case 'WaitingApprove':
@@ -25,7 +41,7 @@ function statusLabel(session: SessionState, highlight?: boolean): { text: string
       return { text: '? Asking', className: 'ask' };
     case 'Idle': {
       const hint = highlight ? 'Done! Click to jump for more detail' : '';
-      return { text: hint || `Idle · ${formatElapsed(session.elapsed_secs)}`, className: highlight ? 'idle-hint done-hint' : '' };
+      return { text: hint || `Idle · ${formatElapsed(elapsedSecs)}`, className: highlight ? 'idle-hint done-hint' : '' };
     }
     default:
       return { text: 'Unknown', className: '' };
@@ -40,7 +56,8 @@ function formatElapsed(secs: number): string {
 }
 
 export function SessionRow({ session, onApprove, onAnswer, onJump, highlight }: SessionRowProps) {
-  const { text, className } = statusLabel(session, highlight);
+  const elapsedSecs = useElapsedSecs(session.started_at);
+  const { text, className } = statusLabel(session, highlight, elapsedSecs);
   const color = getStatusColor(session.status);
 
   return (
