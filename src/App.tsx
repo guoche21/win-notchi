@@ -75,10 +75,9 @@ export default function App() {
   // Timeline: T+0 container expand starts -> T+200ms panel fades in
   const expand = useCallback(() => {
     clearAllTimers();
-    if (autoCollapseTimer.current) {
-      clearTimeout(autoCollapseTimer.current);
-      autoCollapseTimer.current = null;
-    }
+    // Already fully expanded — cancel any pending collapse, nothing else to do.
+    // (resize is handled by the sessions effect; re-running animations would flash the pill)
+    if (expanded && showPanel) return;
     const h = calcPanelHeight(sessions);
     resizeWindow(PANEL_W, h + WINDOW_H_PAD).catch(console.error);
     setExpanded(true);

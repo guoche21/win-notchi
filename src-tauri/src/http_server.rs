@@ -327,6 +327,7 @@ async fn handle_hook(
             let tool = payload.tool_name.clone().unwrap_or_default();
             let description = build_permission_description(&payload);
             let suggestions = payload.permission_suggestions.clone();
+            eprintln!("[hook PermissionRequest] body={}", serde_json::to_string(&payload).unwrap_or_default());
 
             let pending_info = PendingInfo {
                 kind: "approve".to_string(),
@@ -468,14 +469,6 @@ fn build_permission_description(payload: &HookPayload) -> String {
 async fn emit_sessions(store: &SharedStore, app: &AppHandle) {
     let sessions = store.lock().await.snapshot();
     let _ = app.emit("sessions-updated", &sessions);
-}
-
-fn now_ms() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
 }
 
 #[cfg(test)]
