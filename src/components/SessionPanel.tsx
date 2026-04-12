@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import type { SessionState } from '../types';
+import type { SessionState, PermissionSuggestion } from '../types';
 import { SessionRow } from './SessionRow';
 
 interface SessionPanelProps {
   sessions: SessionState[];
-  onApprove: (id: string, decision: string) => void;
-  onAnswer?: (id: string, answer: string) => void;
+  onApprove: (id: string, decision: string, updatedPermissions?: PermissionSuggestion[]) => void;
+  onAnswer?: (id: string, updatedInput: Record<string, unknown> | null) => void;
   onJump: (id: string) => void;
   onQuit: () => void;
   onHide: () => void;

@@ -1,11 +1,11 @@
-import { getStatusColor, type SessionState } from '../types';
+import { getStatusColor, type SessionState, type PermissionSuggestion } from '../types';
 import { ApproveBlock } from './ApproveBlock';
 import { AskBlock } from './AskBlock';
 
 interface SessionRowProps {
   session: SessionState;
-  onApprove: (id: string, decision: string) => void;
-  onAnswer?: (id: string, answer: string) => void;
+  onApprove: (id: string, decision: string, updatedPermissions?: PermissionSuggestion[]) => void;
+  onAnswer?: (id: string, updatedInput: Record<string, unknown> | null) => void;
   onJump: (id: string) => void;
   highlight?: boolean;
 }
@@ -58,7 +58,7 @@ export function SessionRow({ session, onApprove, onAnswer, onJump, highlight }: 
       {session.status === 'WaitingApprove' && session.pending?.kind === 'approve' && (
         <ApproveBlock
           pending={session.pending}
-          onAllow={() => onApprove(session.session_id, 'allow')}
+          onAllow={(perms) => onApprove(session.session_id, 'allow', perms)}
           onDeny={() => onApprove(session.session_id, 'deny')}
         />
       )}
@@ -66,7 +66,8 @@ export function SessionRow({ session, onApprove, onAnswer, onJump, highlight }: 
       {session.status === 'WaitingAsk' && session.pending?.kind === 'ask' && (
         <AskBlock
           pending={session.pending}
-          onAnswer={onAnswer ? (answer) => onAnswer(session.session_id, answer) : undefined}
+          onAnswer={onAnswer ? (input) => onAnswer(session.session_id, input) : undefined}
+          onTerminal={onAnswer ? () => onAnswer(session.session_id, null) : undefined}
         />
       )}
     </div>

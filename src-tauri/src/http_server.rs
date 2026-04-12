@@ -165,15 +165,25 @@ async fn handle_hook(
             let tool = payload.tool_name.as_deref().unwrap_or("");
 
             if tool == "AskUserQuestion" {
-                // Option B: show question in UI informational, immediately allow.
-                // User answers in the terminal; PostToolUse clears WaitingAsk.
+                // Block until user responds in UI or falls back to terminal.
                 let input = payload.tool_input.as_ref().cloned().unwrap_or(json!({}));
-                let question = input.get("question")
+
+                // Correctly extract from tool_input.questions[0] (official format)
+                let questions_array = input.get("questions")
+                    .and_then(|q| q.as_array()).cloned();
+                let first_q = questions_array.as_ref()
+                    .and_then(|arr| arr.first())
+                    .and_then(|q| q.as_object());
+                let question = first_q
+                    .and_then(|q| q.get("question"))
                     .and_then(|q| q.as_str())
                     .unwrap_or("").to_string();
-                let options: Vec<String> = input.get("options")
+                let options: Vec<String> = first_q
+                    .and_then(|q| q.get("options"))
                     .and_then(|o| o.as_array())
-                    .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                    .map(|arr| arr.iter()
+                        .filter_map(|v| v.get("label").and_then(|l| l.as_str()).map(String::from))
+                        .collect())
                     .unwrap_or_default();
 
                 let pending_info = PendingInfo {
@@ -182,17 +192,63 @@ async fn handle_hook(
                     description: None,
                     question: Some(question),
                     options,
+                    suggestions: None,
+                    questions_payload: questions_array,
+                    raw_tool_input: Some(input),
                 };
+
+                let (tx, rx) = oneshot::channel::<HookDecision>();
                 {
                     let mut s = store.lock().await;
                     if let Some(session) = s.get_by_session_id_mut(&session_id) {
                         session.status = SessionStatus::WaitingAsk;
-                        session.pending = Some(pending_info);
-                        // No channel — user answers in terminal, not via our UI
+                        session.pending = Some(pending_info.clone());
                     }
+                    s.pending.insert(session_id.clone(), PendingAction {
+                        info: pending_info,
+                        response_tx: tx,
+                    });
                 }
                 emit_sessions(store, app).await;
-                Ok(Json(json!({}))) // immediately allow
+
+                let decision = rx.await.unwrap_or(HookDecision::Allow);
+
+                match decision {
+                    HookDecision::AllowWithInput(updated_input) => {
+                        // User answered in UI — clear state and return updatedInput
+                        {
+                            let mut s = store.lock().await;
+                            if let Some(session) = s.get_by_session_id_mut(&session_id) {
+                                session.status = SessionStatus::Running;
+                                session.pending = None;
+                            }
+                            s.pending.remove(&session_id);
+                        }
+                        emit_sessions(store, app).await;
+                        Ok(Json(json!({
+                            "hookSpecificOutput": {
+                                "hookEventName": "PreToolUse",
+                                "permissionDecision": "allow",
+                                "updatedInput": updated_input
+                            }
+                        })))
+                    }
+                    _ => {
+                        // Terminal fallback — clear state so panel collapses immediately.
+                        // Claude Code will still prompt the user in the terminal.
+                        // PostToolUse will fire later and is a harmless no-op.
+                        {
+                            let mut s = store.lock().await;
+                            if let Some(session) = s.get_by_session_id_mut(&session_id) {
+                                session.status = SessionStatus::Running;
+                                session.pending = None;
+                            }
+                            s.pending.remove(&session_id);
+                        }
+                        emit_sessions(store, app).await;
+                        Ok(Json(json!({})))
+                    }
+                }
             } else {
                 let mut s = store.lock().await;
                 if let Some(session) = s.get_by_session_id_mut(&session_id) {
@@ -270,6 +326,7 @@ async fn handle_hook(
         "PermissionRequest" => {
             let tool = payload.tool_name.clone().unwrap_or_default();
             let description = build_permission_description(&payload);
+            let suggestions = payload.permission_suggestions.clone();
 
             let pending_info = PendingInfo {
                 kind: "approve".to_string(),
@@ -277,6 +334,9 @@ async fn handle_hook(
                 description: Some(description),
                 question: None,
                 options: vec![],
+                suggestions,
+                questions_payload: None,
+                raw_tool_input: None,
             };
 
             let (tx, rx) = oneshot::channel::<HookDecision>();
@@ -305,15 +365,19 @@ async fn handle_hook(
             }
             emit_sessions(store, app).await;
 
-            let behavior = match decision {
-                HookDecision::Allow => "allow",
-                _ => "deny",
+            let (behavior, updated_perms) = match decision {
+                HookDecision::Allow => ("allow", None),
+                HookDecision::AllowWithPermissions(perms) => ("allow", Some(perms)),
+                _ => ("deny", None),
             };
-            // Correct response per docs: hookSpecificOutput must include hookEventName
+            let mut decision_obj = json!({ "behavior": behavior });
+            if let Some(perms) = updated_perms {
+                decision_obj["updatedPermissions"] = json!(perms);
+            }
             Ok(Json(json!({
                 "hookSpecificOutput": {
                     "hookEventName": "PermissionRequest",
-                    "decision": { "behavior": behavior }
+                    "decision": decision_obj
                 }
             })))
         }
@@ -429,6 +493,7 @@ mod tests {
             tool_input: Some(json!({ "file_path": "src/main.rs" })),
             tool_response: None,
             stop_reason: None,
+            permission_suggestions: None,
         };
         let desc = build_permission_description(&payload);
         assert_eq!(desc, "src/main.rs");
@@ -444,6 +509,7 @@ mod tests {
             tool_input: Some(json!({ "command": "npm test" })),
             tool_response: None,
             stop_reason: None,
+            permission_suggestions: None,
         };
         let desc = build_permission_description(&payload);
         assert_eq!(desc, "npm test");

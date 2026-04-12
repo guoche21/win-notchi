@@ -4,21 +4,27 @@ use crate::types::{HookDecision, SessionState};
 use crate::window_manager::jump_to_session_window;
 
 /// Respond to a blocking hook (PermissionRequest or AskUserQuestion).
-/// `decision` is "allow", "deny", or an answer string for Ask.
+/// `decision` is "allow" or "deny".
+/// `updated_permissions` carries selected permission_suggestions (PermissionRequest).
+/// `updated_input` carries the modified tool_input with answers (AskUserQuestion).
 #[tauri::command]
 pub async fn respond_to_hook(
     session_id: String,
     decision: String,
+    updated_permissions: Option<Vec<serde_json::Value>>,
+    updated_input: Option<serde_json::Value>,
     store: State<'_, SharedStore>,
 ) -> Result<(), String> {
     let mut s = store.lock().await;
     let pending = s.pending.remove(&session_id)
         .ok_or_else(|| format!("No pending action for session {}", session_id))?;
 
-    let d = match decision.as_str() {
-        "allow" => HookDecision::Allow,
-        "deny" => HookDecision::Deny,
-        answer => HookDecision::Answer(answer.to_string()),
+    let d = match (decision.as_str(), updated_input, updated_permissions) {
+        ("allow", Some(input), _) => HookDecision::AllowWithInput(input),
+        ("allow", _, Some(perms)) if !perms.is_empty() => HookDecision::AllowWithPermissions(perms),
+        ("allow", _, _) => HookDecision::Allow,
+        ("deny", _, _) => HookDecision::Deny,
+        (answer, _, _) => HookDecision::Answer(answer.to_string()),
     };
     let _ = pending.response_tx.send(d);
     Ok(())

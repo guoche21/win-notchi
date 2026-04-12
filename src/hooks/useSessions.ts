@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
-import type { SessionState } from '../types';
+import type { SessionState, PermissionSuggestion } from '../types';
 
 export function useSessions() {
   const [sessions, setSessions] = useState<SessionState[]>([]);
@@ -22,9 +22,19 @@ export function useSessions() {
     };
   }, []);
 
-  const respondToHook = async (session_id: string, decision: string) => {
+  const respondToHook = async (
+    session_id: string,
+    decision: string,
+    updatedPermissions?: PermissionSuggestion[],
+    updatedInput?: Record<string, unknown>,
+  ) => {
     // Tauri 2 expects camelCase arg names on the JS side
-    await invoke('respond_to_hook', { sessionId: session_id, decision });
+    await invoke('respond_to_hook', {
+      sessionId: session_id,
+      decision,
+      updatedPermissions: updatedPermissions ?? null,
+      updatedInput: updatedInput ?? null,
+    });
   };
 
   const jumpToSession = async (session_id: string) => {

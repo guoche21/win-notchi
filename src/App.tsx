@@ -204,9 +204,16 @@ export default function App() {
     scheduleCollapse();
   };
 
-  const handleAnswer = async (session_id: string, answer: string) => {
-    await respondToHook(session_id, answer).catch(console.error);
-    // Trigger collapse after responding
+  const handleAnswer = async (session_id: string, updatedInput: Record<string, unknown> | null) => {
+    if (updatedInput) {
+      // User selected an option in the UI — return updatedInput with answers
+      await respondToHook(session_id, 'allow', undefined, updatedInput).catch(console.error);
+    } else {
+      // Terminal fallback — jump to session first so user can answer there,
+      // then unblock the hook and collapse the panel
+      await jumpToSession(session_id).catch((e) => showToast(`Jump failed: ${e}`));
+      await respondToHook(session_id, 'allow').catch(console.error);
+    }
     scheduleCollapse();
   };
 

@@ -26,8 +26,17 @@ pub struct PendingInfo {
     pub kind: String,              // "approve" or "ask"
     pub tool_name: Option<String>, // e.g., "Edit", "Bash"
     pub description: Option<String>, // human-readable summary
-    pub question: Option<String>,  // for Ask
-    pub options: Vec<String>,      // for Ask
+    pub question: Option<String>,  // for Ask (first question text, for simple display)
+    pub options: Vec<String>,      // for Ask (first question option labels, for simple display)
+    /// Raw permission_suggestions from Claude Code (PermissionRequest only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestions: Option<Vec<serde_json::Value>>,
+    /// Raw tool_input.questions array (AskUserQuestion only) for interactive rendering.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub questions_payload: Option<Vec<serde_json::Value>>,
+    /// Original tool_input for reconstructing updatedInput response (not sent to frontend).
+    #[serde(skip)]
+    pub raw_tool_input: Option<serde_json::Value>,
 }
 
 /// Full session state, serialized to frontend.
@@ -78,6 +87,8 @@ pub struct HookPayload {
     pub tool_response: Option<serde_json::Value>,
     /// Present on Stop / StopFailure
     pub stop_reason: Option<String>,
+    /// Present on PermissionRequest — suggested permission changes for the user to pick.
+    pub permission_suggestions: Option<Vec<serde_json::Value>>,
 }
 
 /// What the user decided for a blocking hook.
@@ -85,6 +96,10 @@ pub struct HookPayload {
 pub enum HookDecision {
     Allow,
     Deny,
+    /// Allow and echo back selected permission_suggestions as updatedPermissions.
+    AllowWithPermissions(Vec<serde_json::Value>),
+    /// Allow and return a modified tool_input (for AskUserQuestion answers).
+    AllowWithInput(serde_json::Value),
     Answer(String),
 }
 
