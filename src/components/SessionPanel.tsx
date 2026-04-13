@@ -115,16 +115,18 @@ export function SessionPanel({ sessions, onApprove, onAnswer, onJump, onQuit, on
 
   return (
     <div className="panel">
-      {sorted.map(session => (
-        <SessionRow
-          key={session.session_id}
-          session={session}
-          onApprove={onApprove}
-          onAnswer={onAnswer}
-          onJump={onJump}
-          highlight={highlightSessionId === session.session_id}
-        />
-      ))}
+      <div className="session-list">
+        {sorted.map(session => (
+          <SessionRow
+            key={session.session_id}
+            session={session}
+            onApprove={onApprove}
+            onAnswer={onAnswer}
+            onJump={onJump}
+            highlight={highlightSessionId === session.session_id}
+          />
+        ))}
+      </div>
       <PanelFooter onHide={onHide} onQuit={onQuit} />
     </div>
   );

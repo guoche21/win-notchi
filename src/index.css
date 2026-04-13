@@ -176,6 +176,7 @@ html, body, #root {
   flex: 1;
   text-align: left;
   padding-left: 8px;
+  padding-right: 8px;
 }
 
 .pill-spacer {
@@ -197,7 +198,13 @@ html, body, #root {
 /* ── Panel — content only, visual chrome is on .content-container ── */
 .panel {
   width: 100%;
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Session list: natural height, no scroll — window grows to fit */
+.session-list {
+  flex: 1 0 auto;
 }
 
 /* ── Session Row ── */
@@ -206,9 +213,7 @@ html, body, #root {
   flex-direction: column;
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
-/* Footer is always the last child, so :last-child never matches session-row.
-   Use :has() to target the session-row immediately before the footer. */
-.session-row:has(+ :not(.session-row)) { border-bottom: none; }
+.session-list .session-row:last-child { border-bottom: none; }
 
 .session-row-header {
   display: flex;
