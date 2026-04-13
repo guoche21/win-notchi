@@ -1,6 +1,6 @@
 # win-notchi
 
-Windows 版 Claude Code 悬浮监控面板，灵感来自 macOS Dynamic Island。以胶囊形状悬停在屏幕顶部，实时显示所有 Claude Code 会话状态，支持直接在面板中审批权限请求、回答问题，以及一键跳转到对应终端窗口。
+Windows 版 Claude Code 悬浮监控面板，灵感来自 macOS 刘海屏。以胶囊形状悬停在屏幕顶部，实时显示所有 Claude Code 会话状态，支持直接在面板中审批权限请求、回答问题，以及一键跳转到对应终端窗口。
 
 ![状态: 胶囊收起](./docs/pill.png)
 
