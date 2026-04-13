@@ -37,19 +37,19 @@ export function ApproveBlock({ pending, onAllow, onDeny }: ApproveBlockProps) {
       </div>
 
       <div className="approve-options">
+        <button className="approve-option-btn approve-deny-btn" onClick={onDeny}>
+          <span className="approve-option-label">Deny</span>
+        </button>
+        <button className="approve-option-btn approve-allow-once" onClick={() => onAllow()}>
+          <span className="approve-option-label">Allow once</span>
+          <span className="approve-option-desc">One-time, no setting change</span>
+        </button>
         {suggestions.map((s, i) => (
           <button key={i} className="approve-option-btn" onClick={() => onAllow([s])}>
             <span className="approve-option-label">{getSuggestionPrimary(s)}</span>
             <span className="approve-option-desc">{getSuggestionSecondary(s)}</span>
           </button>
         ))}
-        <button className="approve-option-btn approve-allow-once" onClick={() => onAllow()}>
-          <span className="approve-option-label">Allow once</span>
-          <span className="approve-option-desc">One-time, no setting change</span>
-        </button>
-        <button className="approve-option-btn approve-deny-btn" onClick={onDeny}>
-          <span className="approve-option-label">Deny</span>
-        </button>
       </div>
     </div>
   );

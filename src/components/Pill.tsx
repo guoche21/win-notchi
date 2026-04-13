@@ -34,13 +34,17 @@ export function Pill({ sessions, onExpand }: PillProps) {
       </div>
       <span className="pill-sep" />
       <span className="pill-count" style={{ color }}>
-        {sessions.length > 0
-          ? `${sessions.length} session${sessions.length > 1 ? 's' : ''}`
-          : 'no sessions'}
+        <span className="pill-count-n">
+          {sessions.length > 0 ? sessions.length : 'no'}
+        </span>
+        <span className="pill-count-w">
+          {sessions.length > 1 ? 'sessions' : 'session'}
+        </span>
       </span>
-      {urgent > 0 && (
-        <span className="pill-urgent">{urgent}</span>
-      )}
+      {urgent > 0
+        ? <span className="pill-urgent">{urgent}</span>
+        : <span className="pill-spacer" aria-hidden="true" />
+      }
     </div>
   );
 }
