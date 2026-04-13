@@ -54,6 +54,7 @@ export default function App() {
   const fadeTimer = useRef<number | null>(null);
   const resizeTimer = useRef<number | null>(null);
   const autoCollapseTimer = useRef<number | null>(null);
+  const initialPeekDone = useRef(false);
   // Track which session just finished — show "Click to jump" hint for this session only
   const [justFinishedId, setJustFinishedId] = useState<string | null>(null);
 
@@ -174,6 +175,21 @@ export default function App() {
       scheduleCollapse();
     }
   }, [sessions, expanded, scheduleCollapse]);
+
+  // Initial peek: on first session detection, wait 2s in pill, expand for 4s, then collapse
+  useEffect(() => {
+    if (sessions.length === 0 || initialPeekDone.current) return;
+    initialPeekDone.current = true;
+
+    autoCollapseTimer.current = window.setTimeout(() => {
+      autoCollapseTimer.current = null;
+      expand();
+      autoCollapseTimer.current = window.setTimeout(() => {
+        autoCollapseTimer.current = null;
+        scheduleCollapse();
+      }, 4000);
+    }, 2000);
+  }, [sessions, expand, scheduleCollapse]);
 
   // Auto-expand when Claude finishes; collapse after 10s if user never hovered
   useEffect(() => {
