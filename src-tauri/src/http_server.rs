@@ -19,13 +19,13 @@ use crate::store::PendingAction;
 pub async fn bind_available_port(preferred: Option<u16>) -> Result<(u16, TcpListener), String> {
     // Try the port we previously wrote into settings.json first.
     if let Some(port) = preferred {
-        if let Ok(listener) = TcpListener::bind(format!("127.0.0.1:{}", port)).await {
+        if let Ok(listener) = TcpListener::bind(format!("0.0.0.0:{}", port)).await {
             return Ok((port, listener));
         }
         eprintln!("[http] preferred port {} busy, scanning fallback range", port);
     }
     for port in 9876u16..=9885 {
-        if let Ok(listener) = TcpListener::bind(format!("127.0.0.1:{}", port)).await {
+        if let Ok(listener) = TcpListener::bind(format!("0.0.0.0:{}", port)).await {
             return Ok((port, listener));
         }
     }
