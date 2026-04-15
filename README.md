@@ -118,3 +118,62 @@ npx tauri build --bundles nsis
 ```bash
 npx tauri dev
 ```
+
+
+## 在 WSL 中使用
+
+叠甲：Jump 大概率用不了，因为 jump 是根据 claude session pid 在进程树中寻找父进程窗口进行跳转的，win wsl 的系统隔离 pid 不一样
+
+会话状态、Permission Request 和 Ask User Question 这些基本功能是没问题还能用的
+
+### 1.先启动 win-notchi
+下载安装最新版本，在 win 中启动软件，保证写入 hook 配置
+
+### 2.执行脚本
+在 wsl 中执行脚本完成两个系统的联通
+
+```sh
+vim winnotchi-wsl.sh
+```
+
+写入以下内容
+```sh
+# 允许 wsl 访问 win10 端口， 如果是 win11 + wsl2 则不用执行
+powershell.exe -c 'New-NetFirewallRule -DisplayName "WSL" -Direction Inbound  -InterfaceAlias "vEthernet (WSL)"  -Action Allow' &&
+powershell.exe -c 'Set-NetFirewallProfile -DisabledInterfaceAliases "vEthernet (WSL)"' &&
+
+# 获取 win 主机 ip
+winhome=$(wslpath $(powershell.exe -c "echo \$env:USERPROFILE" | tr -d '\r')) &&
+echo $winhome &&
+# 备份原先的 claude 配置
+mv ~/.claude/settings.json ~/.claude/settings.json.bak &&
+
+cp $winhome/.claude/settings.json ~/.claude/settings.json &&
+winip=$(ip route | grep default | awk '{print $3}') &&
+
+# 替换为 win ip
+echo "s/localhost:9876/$winip:9876/g" &&
+sed -i "s/localhost:9876/$winip:9876/g" ~/.claude/settings.json &&
+cat ~/.claude/settings.json &&
+
+mv ~/.claude/sessions ~/.claude/sessions-bak &&
+ln -s $winhome/.claude/sessions ~/.claude/sessions &&
+
+# 测试连通性
+nc -zv $winip 9876
+```
+
+保存，新增执行权限
+```sh
+chmod +x winnotchi-wsl.sh
+```
+
+执行查看结果
+```sh
+./winnotchi-wsl.sh
+```
+
+如果能看到类似这种输出大概率没问题
+```sh
+Connection to 172.22.0.1 9876 port [tcp/*] succeeded!
+```
