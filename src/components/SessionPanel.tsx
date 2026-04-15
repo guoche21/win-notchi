@@ -105,7 +105,7 @@ export function SessionPanel({ sessions, onApprove, onAnswer, onJump, onQuit, on
   if (sorted.length === 0) {
     return (
       <div className="panel">
-        <div style={{ color: 'rgba(255,255,255,0.30)', fontSize: 12, textAlign: 'center', padding: '12px 14px', letterSpacing: '-0.1px' }}>
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(255,255,255,0.30)', fontSize: 12, letterSpacing: '-0.1px' }}>
           No active Claude Code sessions
         </div>
         <PanelFooter onHide={onHide} onQuit={onQuit} />
