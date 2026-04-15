@@ -146,7 +146,7 @@ npx tauri dev
 会话状态、Permission Request 和 Ask User Question 这些基本功能是没问题还能用的
 
 ### 1.先启动 win-notchi
-下载安装最新版本，在 win 中启动软件，保证写入 hook 配置
+[下载](https://gitlab-internal.xinhulu.com/elliot/win-notchi/-/releases)安装最新版本，在 win 中启动软件，保证写入 hook 配置
 
 ### 2.执行脚本
 在 wsl 中执行脚本完成两个系统的联通
