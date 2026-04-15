@@ -14,8 +14,9 @@
     - [技术栈](#技术栈)
   - [从源码构建](#从源码构建)
   - [在 WSL 中使用](#在-wsl-中使用)
-    - [1.先启动 win-notchi](#1先启动-win-notchi)
+    - [1.启动 win-notchi](#1启动-win-notchi)
     - [2.执行脚本](#2执行脚本)
+    - [3.启动 claude](#3启动-claude)
 
 # win-notchi
 
@@ -145,7 +146,7 @@ npx tauri dev
 
 会话状态、Permission Request 和 Ask User Question 这些基本功能是没问题还能用的
 
-### 1.先启动 win-notchi
+### 1.启动 win-notchi
 [下载](https://gitlab-internal.xinhulu.com/elliot/win-notchi/-/releases)安装最新版本，在 win 中启动软件，保证写入 hook 配置
 
 ### 2.执行脚本
@@ -196,3 +197,6 @@ chmod +x winnotchi-wsl.sh
 ```sh
 Connection to 172.22.0.1 9876 port [tcp/*] succeeded!
 ```
+
+### 3.启动 claude
+执行 `claude` 应该就能看见 session 中新增一个会话
