@@ -6,6 +6,8 @@ pub mod http_server;
 pub mod window_manager;
 pub mod commands;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use store::new_shared_store;
 use tauri::{Emitter, Manager, WebviewWindow};
 use tauri::menu::{Menu, MenuItem};
@@ -14,9 +16,11 @@ use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let shared_store = new_shared_store();
+    let auto_hidden: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
 
     tauri::Builder::default()
         .manage(shared_store.clone())
+        .manage(auto_hidden.clone())
         .invoke_handler(tauri::generate_handler![
             commands::respond_to_hook,
             commands::jump_to_session,
@@ -66,8 +70,9 @@ pub fn run() {
             // Start session discovery
             let store_disc = store.clone();
             let app_disc = app_handle.clone();
+            let auto_hidden_disc = auto_hidden.clone();
             tauri::async_runtime::spawn(async move {
-                discovery::run_discovery(store_disc, app_disc).await;
+                discovery::run_discovery(store_disc, app_disc, auto_hidden_disc).await;
             });
 
             // Configure the window
@@ -75,7 +80,7 @@ pub fn run() {
             setup_window(&window);
 
             // Setup tray icon
-            setup_tray(app)?;
+            setup_tray(app, auto_hidden)?;
 
             Ok(())
         })
@@ -147,20 +152,24 @@ fn set_initial_window_shape(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
-fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+fn setup_tray(app: &mut tauri::App, auto_hidden: Arc<AtomicBool>) -> Result<(), Box<dyn std::error::Error>> {
     // Create menu items
     let show_i = MenuItem::with_id(app, "show", "显示/隐藏", true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
 
     let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
 
+    let auto_hidden_tray = auto_hidden.clone();
+
     let _ = TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
         .tooltip("win-notchi")
         .menu(&menu)
-        .on_menu_event(|app: &tauri::AppHandle, event| {
+        .on_menu_event(move |app: &tauri::AppHandle, event| {
             match event.id().as_ref() {
                 "show" => {
+                    // User manually toggled — clear auto-hidden flag
+                    auto_hidden.store(false, Ordering::Relaxed);
                     if let Some(window) = app.get_webview_window("main") {
                         let is_visible = window.is_visible().unwrap_or(false);
                         if is_visible {
@@ -179,8 +188,10 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 _ => {}
             }
         })
-        .on_tray_icon_event(|tray: &tauri::tray::TrayIcon, event| {
+        .on_tray_icon_event(move |tray: &tauri::tray::TrayIcon, event| {
             if let TrayIconEvent::Click { .. } = event {
+                // User manually toggled — clear auto-hidden flag
+                auto_hidden_tray.store(false, Ordering::Relaxed);
                 let app = tray.app_handle();
                 if let Some(window) = app.get_webview_window("main") {
                     let is_visible = window.is_visible().unwrap_or(false);

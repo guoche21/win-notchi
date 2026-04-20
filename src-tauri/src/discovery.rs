@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration as StdDuration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::time::{interval, Duration, MissedTickBehavior};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::store::SharedStore;
 use crate::types::SessionFile;
@@ -94,10 +96,14 @@ pub fn read_session_files(sessions_dir: &std::path::Path) -> Vec<SessionFile> {
 }
 
 /// Background task: scan session files every 5 seconds, update store, emit event.
-pub async fn run_discovery(store: SharedStore, app: AppHandle) {
+/// Also manages auto-hide (3 min no sessions) and auto-show (sessions appear while auto-hidden).
+pub async fn run_discovery(store: SharedStore, app: AppHandle, auto_hidden: Arc<AtomicBool>) {
     let mut ticker = interval(Duration::from_secs(5));
     ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let sessions_dir = claude_sessions_dir();
+    // Tracks when the session count first dropped to zero.
+    // None = sessions exist (or auto-hide already fired).
+    let mut no_session_since: Option<Instant> = None;
 
     loop {
         ticker.tick().await;
@@ -150,6 +156,39 @@ pub async fn run_discovery(store: SharedStore, app: AppHandle) {
             eprintln!("[discovery] emit session: id={} pid={} status={:?}", s.session_id, s.pid, s.status);
         }
         let _ = app.emit("sessions-updated", &sessions);
+
+        // --- Auto-hide / auto-show logic ---
+        if sessions.is_empty() {
+            // Don't restart the countdown if already auto-hidden (window is already invisible).
+            if no_session_since.is_none() && !auto_hidden.load(Ordering::Relaxed) {
+                no_session_since = Some(Instant::now());
+                eprintln!("[discovery] No sessions — 3-minute auto-hide timer started");
+            } else if let Some(since) = no_session_since {
+                if since.elapsed() >= StdDuration::from_secs(180) {
+                    no_session_since = None; // reset so we don't re-fire immediately
+                    if let Some(window) = app.get_webview_window("main") {
+                        if window.is_visible().unwrap_or(false) {
+                            let _ = window.hide();
+                            auto_hidden.store(true, Ordering::Relaxed);
+                            eprintln!("[discovery] Auto-hidden: no sessions for 3 minutes");
+                        }
+                    }
+                }
+            }
+        } else {
+            // Sessions exist — reset the no-session timer.
+            no_session_since = None;
+            // If we were auto-hidden, show the window (same as tray "显示/隐藏" on hidden window).
+            if auto_hidden.load(Ordering::Relaxed) {
+                if let Some(window) = app.get_webview_window("main") {
+                    auto_hidden.store(false, Ordering::Relaxed);
+                    if !window.is_visible().unwrap_or(true) {
+                        let _ = window.show();
+                        eprintln!("[discovery] Auto-shown: sessions discovered while auto-hidden");
+                    }
+                }
+            }
+        }
     }
 }
 

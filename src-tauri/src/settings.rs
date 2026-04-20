@@ -12,7 +12,7 @@ fn claude_settings_path() -> PathBuf {
 /// Claude Code hook format: each array item is a rule with a nested "hooks" array.
 fn hook_entry(url: &str, matcher: Option<&str>) -> Value {
     let mut rule = json!({
-        "hooks": [{ "type": "http", "url": url, "timeout": 120 }]
+        "hooks": [{ "type": "http", "url": url, "timeout": 600 }]
     });
     if let Some(m) = matcher {
         rule["matcher"] = json!(m);

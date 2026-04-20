@@ -15,8 +15,6 @@ const ASK_H = 170;
 const FOOTER_H = 33; // 1px borderTop + 6px pad + ~20px button + 6px pad
 
 const CONTENT_FADE_MS = 150;   // content opacity transition — must match CSS
-// Extra padding so the window is always big enough; avoids resize-on-expand flicker
-const WINDOW_H_PAD = 40;
 
 function calcPanelHeight(sessions: SessionState[]): number {
   let h = 0;
@@ -51,10 +49,14 @@ export default function App() {
   // Used to detect the pending→resolved transition regardless of who resolved it
   // (panel button click OR user answering in the terminal).
   const prevHadPendingRef = useRef(false);
+  // Always-fresh pending flag read at call time, not captured in closure.
+  // Prevents stale-closure collapses from mouseLeave handlers and setTimeout callbacks.
+  const hasPendingRef = useRef(false);
   const fadeTimer = useRef<number | null>(null);
   const resizeTimer = useRef<number | null>(null);
   const autoCollapseTimer = useRef<number | null>(null);
   const initialPeekDone = useRef(false);
+  const panelRef = useRef<HTMLDivElement>(null);
   // Track which session just finished — show "Click to jump" hint for this session only
   const [justFinishedId, setJustFinishedId] = useState<string | null>(null);
 
@@ -77,10 +79,10 @@ export default function App() {
   const expand = useCallback(() => {
     clearAllTimers();
     // Already fully expanded — cancel any pending collapse, nothing else to do.
-    // (resize is handled by the sessions effect; re-running animations would flash the pill)
+    // (resize is handled by ResizeObserver; re-running animations would flash the pill)
     if (expanded && showPanel) return;
     const h = calcPanelHeight(sessions);
-    resizeWindow(PANEL_W, h + WINDOW_H_PAD).catch(console.error);
+    resizeWindow(PANEL_W, h).catch(console.error);
     setExpanded(true);
     setContainerH(h);
 
@@ -89,7 +91,7 @@ export default function App() {
     setPillVisible(false);
 
     // Set window shape to expanded
-    invoke('set_window_shape', { expanded: true, height: h + WINDOW_H_PAD }).catch(console.error);
+    invoke('set_window_shape', { expanded: true, height: h }).catch(console.error);
 
     // Phase 2: After pill fades, show panel and fade it in
     fadeTimer.current = window.setTimeout(() => {
@@ -109,10 +111,9 @@ export default function App() {
   // Collapse (Reverse of expand): Panel fades out first, then container shrinks
   // Timeline: T+0 panel fade out starts -> T+200ms container shrink starts -> T+550ms done
   const scheduleCollapse = useCallback(() => {
-    const hasPending = sessions.some(
-      s => s.status === 'WaitingApprove' || s.status === 'WaitingAsk'
-    );
-    if (hasPending) return;
+    // Use ref instead of closure over sessions — the ref is always current even in
+    // stale closures (mouseLeave handlers, setTimeout callbacks captured at old render).
+    if (hasPendingRef.current) return;
 
     // Phase 1: Panel content fades out immediately (no delay)
     setJustFinishedId(null);
@@ -142,15 +143,24 @@ export default function App() {
         }, 200);
       }, 280); // 80% of 350ms collapse transition
     }, CONTENT_FADE_MS);
-  }, [sessions, resizeWindow]);
+  }, [resizeWindow]);
 
-  // Bug fix 2: keep panel height in sync with sessions while expanded
+  // ResizeObserver: drive window height from actual rendered panel height.
+  // Replaces calcPanelHeight-based sessions effect — no JS constants needed.
   useEffect(() => {
     if (!expanded) return;
-    const h = calcPanelHeight(sessions);
-    setContainerH(h);
-    resizeWindow(PANEL_W, h + WINDOW_H_PAD).catch(console.error);
-  }, [sessions, expanded, resizeWindow]);
+    const el = panelRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(entries => {
+      const h = Math.round(entries[0].contentRect.height);
+      if (h === 0) return;
+      setContainerH(h);
+      resizeWindow(PANEL_W, h).catch(console.error);
+      invoke('set_window_shape', { expanded: true, height: h }).catch(console.error);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [expanded, resizeWindow]);
 
   // Auto-expand when there are pending sessions (both Approve and Ask)
   useEffect(() => {
@@ -170,6 +180,7 @@ export default function App() {
     );
     const justResolved = prevHadPendingRef.current && !hasPending;
     prevHadPendingRef.current = hasPending;
+    hasPendingRef.current = hasPending;  // Keep ref in sync for stale-closure protection
 
     if (justResolved && expanded) {
       scheduleCollapse();
@@ -256,15 +267,17 @@ export default function App() {
         <div className="content-inner">
           <div className={`content-view panel-view${panelFadingIn ? ' entering' : ''}${panelFadingOut ? ' exiting' : ''}${!showPanel ? ' hidden' : ''}`}
                style={{ position: showPanel ? 'relative' : 'absolute', width: '100%' }}>
-            <SessionPanel
-              sessions={sessions}
-              onApprove={handleApprove}
-              onAnswer={handleAnswer}
-              onJump={handleJump}
-              onQuit={handleQuit}
-              onHide={handleHide}
-              highlightSessionId={justFinishedId}
-            />
+            <div ref={panelRef} style={{ width: '100%' }}>
+              <SessionPanel
+                sessions={sessions}
+                onApprove={handleApprove}
+                onAnswer={handleAnswer}
+                onJump={handleJump}
+                onQuit={handleQuit}
+                onHide={handleHide}
+                highlightSessionId={justFinishedId}
+              />
+            </div>
           </div>
           <div className={`content-view pill-view${pillFadingIn ? ' entering' : ''}${pillFadingOut ? ' exiting' : ''}${showPanel || !pillVisible ? ' hidden' : ''}`}
                style={{ position: showPanel ? 'absolute' : 'relative', width: '280px' }}>

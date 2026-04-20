@@ -1,3 +1,5 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{State, WebviewWindow};
 use crate::store::SharedStore;
 use crate::types::{HookDecision, SessionState};
@@ -16,8 +18,10 @@ pub async fn respond_to_hook(
     store: State<'_, SharedStore>,
 ) -> Result<(), String> {
     let mut s = store.lock().await;
-    let pending = s.pending.remove(&session_id)
-        .ok_or_else(|| format!("No pending action for session {}", session_id))?;
+    let Some(pending) = s.pending.remove(&session_id) else {
+        // Already handled — timeout, terminal answer, or duplicate click. Not an error.
+        return Ok(());
+    };
 
     let d = match (decision.as_str(), updated_input, updated_permissions) {
         ("allow", Some(input), _) => HookDecision::AllowWithInput(input),
@@ -107,8 +111,11 @@ pub fn quit_app(app: tauri::AppHandle) {
 
 /// Hide the floating window.
 /// Same behavior as the tray icon "显示/隐藏" menu item when visible.
+/// Clears the auto_hidden flag — this is a user-initiated hide, so discovery
+/// should NOT auto-show the window when sessions appear.
 #[tauri::command]
-pub fn hide_window(window: WebviewWindow) {
+pub fn hide_window(window: WebviewWindow, auto_hidden: State<'_, Arc<AtomicBool>>) {
+    auto_hidden.store(false, Ordering::Relaxed);
     let _ = window.hide();
 }
 
