@@ -172,11 +172,16 @@ fn setup_tray(app: &mut tauri::App, auto_hidden: Arc<AtomicBool>) -> Result<(), 
                     auto_hidden.store(false, Ordering::Relaxed);
                     if let Some(window) = app.get_webview_window("main") {
                         let is_visible = window.is_visible().unwrap_or(false);
+                        eprintln!("[tray] show clicked, is_visible={}", is_visible);
                         if is_visible {
-                            let _ = window.hide();
+                            let r = window.hide();
+                            eprintln!("[tray] -> hide() result={:?}", r);
                         } else {
-                            let _ = window.show();
+                            let r = window.show();
+                            eprintln!("[tray] -> show() result={:?}", r);
                         }
+                    } else {
+                        eprintln!("[tray] show clicked but window not found");
                     }
                 }
                 "quit" => {

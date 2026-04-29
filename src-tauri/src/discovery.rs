@@ -181,10 +181,14 @@ pub async fn run_discovery(store: SharedStore, app: AppHandle, auto_hidden: Arc<
             // If we were auto-hidden, show the window (same as tray "显示/隐藏" on hidden window).
             if auto_hidden.load(Ordering::Relaxed) {
                 if let Some(window) = app.get_webview_window("main") {
+                    let is_visible = window.is_visible().unwrap_or(false);
+                    eprintln!("[discovery] auto-show: is_visible={}", is_visible);
                     auto_hidden.store(false, Ordering::Relaxed);
                     if !window.is_visible().unwrap_or(true) {
-                        let _ = window.show();
-                        eprintln!("[discovery] Auto-shown: sessions discovered while auto-hidden");
+                        let r = window.show();
+                        eprintln!("[discovery] auto-show: show() result={:?}", r);
+                    } else {
+                        eprintln!("[discovery] auto-show: skipped (is_visible returned true or err)");
                     }
                 }
             }
